@@ -1,0 +1,7 @@
+# Local development database only (run from infrastructure/):
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d db
+# then run the backend with `mvn spring-boot:run` in backend/ and the React app with `npm start` in frontend/.
+services:
+  db:
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"

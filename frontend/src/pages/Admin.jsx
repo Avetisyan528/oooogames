@@ -190,8 +190,8 @@ export default function Admin() {
               </h2>
               <p>
                 {session.unavailable
-                  ? "Start the studio server with npm run server, then refresh this page."
-                  : "Run npm run admin:setup in the project folder, save the generated password, then restart the studio server. No default password is enabled."}
+                  ? "Start the studio server (docker compose up -d in the infrastructure folder), then refresh this page."
+                  : "Run node infrastructure/scripts/setup.mjs in the project folder, save the generated password, then restart the studio server. No default password is enabled."}
               </p>
               <Button
                 variant="outline"

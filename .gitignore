@@ -1,29 +1,25 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
-# dependencies
-/node_modules
-/.pnp
-.pnp.js
-/.idea
+# IDE
 .idea
-
-# testing
-/coverage
-
-# production
-/build
-
-# misc
 .DS_Store
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
 
+# Frontend (frontend/)
+/frontend/node_modules
+/frontend/.pnp
+/frontend/.pnp.js
+/frontend/coverage
+/frontend/build
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
+# Backend (backend/)
+/backend/target
+/backend/.data
+
+# Secrets and local data
+.env
+.env.local
+private.key
+.env.*.local
 /.data
-/.env
 /qa-artifacts

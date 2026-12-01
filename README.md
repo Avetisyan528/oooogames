@@ -2,72 +2,92 @@
 
 A responsive React website using shadcn/ui components based on Radix, Tailwind CSS, and Lucide icons. Built in the existing Create React App project, with the structure from the three supplied documents. The current visual identity follows the supplied black-and-white ooOo business cards: geometric uppercase type, outlined dot grids, diagonal stripes, angular borders, and an inverted white studio section.
 
-## Run locally
+## Project layout
 
-Requires Node.js 22.9+ (Node 24 recommended).
+| Folder | What it contains |
+|---|---|
+| `frontend/` | React app (Create React App, Tailwind, shadcn/ui) and its `Dockerfile` (build + nginx image) |
+| `backend/` | Spring Boot 4 API (Java 25, Maven), Flyway migrations in `src/main/resources/db/migration/`, its `Dockerfile` |
+| `infrastructure/` | Docker Compose stack, nginx site config, `.env` (secrets, git-ignored), setup script |
+
+The Compose stack runs three services: `web` (nginx serving the React build at `/oooogames/`, proxying `/api/` to the backend, serving `/uploads/` from a shared volume), `backend` (Spring) and `db` (PostgreSQL 18).
+
+## Run with Docker Compose
+
+Requires Docker and Node.js 22.9+ (only for the setup script).
 
 ```sh
-npm install
-npm run server
+node infrastructure/scripts/setup.mjs   # creates infrastructure/.env with ADMIN_PASSWORD_HASH and POSTGRES_PASSWORD
+cd infrastructure
+docker compose up -d --build
 ```
 
-In a second terminal:
+Open http://localhost:8080/oooogames/ (admin: http://localhost:8080/oooogames/#/admin). Navigation uses hash routes, which also keeps the frontend compatible with GitHub Pages.
+
+## Develop locally
+
+Requires Node.js 22.9+, Java 25 and Maven.
 
 ```sh
-npm start
+cd infrastructure && docker compose -f compose.yaml -f compose.dev.yaml up -d db   # PostgreSQL on 127.0.0.1:5432
+cd backend && mvn spring-boot:run                                                  # API on :3001, reads ../infrastructure/.env
+cd frontend && npm install && npm start                                            # http://127.0.0.1:3000/oooogames
 ```
 
-Open http://127.0.0.1:3000/oooogames. Navigation uses hash routes to remain compatible with the existing GitHub Pages setup. The development server proxies /api and /uploads to the studio server on port 3001.
+The development server proxies /api and /uploads to the backend on port 3001.
 
 ## Administrator setup
 
-```sh
-npm run admin:setup
-```
+`node infrastructure/scripts/setup.mjs` generates a strong random administrator password, displays it once, and writes only its scrypt hash to the ignored `infrastructure/.env`, along with a random POSTGRES_PASSWORD. Values already present are never changed. To rotate the admin password, delete the ADMIN_PASSWORD_HASH line, run setup again, and restart the backend. Never put credentials in REACT_APP_ variables.
 
-This generates a strong random administrator password, displays it once, and writes only its scrypt hash to the ignored .env file. Save the password, restart `npm run server`, and open http://127.0.0.1:3000/oooogames/#/admin. Existing .env files are never overwritten by setup.
-
-If .env already exists, generate a hash using the exported `passwordHash` helper in `server/app.mjs` and set ADMIN_PASSWORD_HASH. Never put credentials in REACT_APP_ variables. To rotate a password, replace the hash and restart the server; sessions are invalidated on restart.
-
-Administration has no default password and is not linked in public navigation. Authorization is enforced on the server. Sessions use HttpOnly, SameSite=Strict cookies; production additionally uses Secure. Mutating requests require an allowed Origin, and login/contact/comment routes have basic IP rate limits.
+Administration has no default password and is not linked in public navigation. Authorization is enforced on the server. Sessions are stored (hashed) in PostgreSQL, last 8 hours, and use HttpOnly, SameSite=Strict cookies, plus Secure when COOKIE_SECURE=true. Mutating requests require an Origin matching PUBLIC_ORIGIN, and login/contact/comment routes have basic IP rate limits.
 
 The editor supports draft/published posts, Blog/News/Events categories, image uploads, YouTube/Vimeo videos, comment moderation, and contact inquiries. Unapproved comments and draft posts are never returned by public APIs. A contact success means the inquiry was saved in the admin inbox; there is no email-delivery service configured.
 
 ## Replace placeholder content
 
-- `src/data/site.js`: studio text, contact details, social links, team profiles, game descriptions, store links, screenshots, and service descriptions.
+- `frontend/src/data/site.js`: studio text, contact details, social links, team profiles, game descriptions, store links, screenshots, and service descriptions.
 - Set `site.promoVideo` to the final MP4/WebM URL to replace the home slideshow with a muted looping video.
 - Each game’s `trailer` accepts a YouTube or Vimeo link.
-- `public/images/`: replace the three temporary stock images and add team photos.
-- `src/data/posts.json`: seed posts for a fresh content store and fallback preview. All supplied posts are explicitly labeled samples.
-- After first server start, edit posts through the admin panel; changing the seed does not overwrite saved content.
+- `frontend/public/images/`: replace the three temporary stock images and add team photos.
+- `frontend/src/data/posts.json`: seed posts for a fresh content store and fallback preview. All supplied posts are explicitly labeled samples.
+- The backend imports the seed once, into an empty database. After that, edit posts through the admin panel; changing the seed does not overwrite saved content.
 - Privacy and terms pages are labeled draft placeholders for the studio’s final text.
-- The supplied eye logo is stored unchanged at `public/brand/oooo-eye.png` and used in the header, hero, footer, and favicon.
-- `src/brand.css` contains the business-card-inspired monochrome design. Game images use a reversible CSS grayscale filter; original assets retain their colors.
-- The local Chakra Petch and Space Grotesk fonts and their OFL licenses live in `public/fonts/`.
+- The supplied eye logo is stored unchanged at `frontend/public/brand/oooo-eye.png` and used in the header, hero, footer, and favicon.
+- `frontend/src/brand.css` contains the business-card-inspired monochrome design. Game images use a reversible CSS grayscale filter; original assets retain their colors.
+- The local Chakra Petch and Space Grotesk fonts and their OFL licenses live in `frontend/public/fonts/`.
 
 ## Storage and deployment
 
-The Node server persists posts, inquiries, comments, and uploaded images in the ignored `.data/` directory. Back it up and keep it on persistent storage. This is a small, single-process studio backend; do not run multiple writers against the JSON store.
+Posts, comments, inquiries and sessions live in PostgreSQL (`db-data` volume); uploaded images live in the `uploads` volume. Back up both (from `infrastructure/`):
 
 ```sh
-npm run build
-npm run server
+docker compose exec db pg_dump -U oooo oooo > backup.sql
+docker run --rm -v oooogames_uploads:/u -v "$PWD":/b alpine tar czf /b/uploads.tgz -C /u .
 ```
 
-The server serves the production build at http://127.0.0.1:3001/oooogames/. For a real deployment, place it behind HTTPS, set NODE_ENV=production and PUBLIC_ORIGIN to the exact external origin (no trailing slash), configure the host/port through environment variables, and preserve .data. HTTP Origin forwarding must remain intact through the reverse proxy.
+Migrating from the old Node store: on first start against an empty database, mount a copy of `.data/content.json` at `/app/seed/posts.json` in the backend service instead of `posts.json` (posts, comments and inquiries are imported) and copy `.data/uploads/*` into the `uploads` volume.
 
-The existing `npm run deploy` still deploys the frontend to GitHub Pages. GitHub Pages cannot run the Node API: deploy the backend separately and configure an appropriate same-origin reverse proxy, or host both on the Node server. Without a backend, the frontend shows sample posts and contact/admin actions report that the server is unavailable rather than claiming success.
+### Oracle Cloud free VM
+
+All images are multi-arch, so this works on both the Ampere A1 (ARM) and the 1 GB AMD micro shape; the backend idles around 180 MB.
+
+1. Install Docker Engine and the Compose plugin, clone the repo, and run `node infrastructure/scripts/setup.mjs` (or create `infrastructure/.env` from `.env.example`).
+2. In `infrastructure/.env` set `HTTP_PORT=80` and `PUBLIC_ORIGIN=https://your-domain` (the exact URL visitors use).
+3. Open port 80/443 in both the VCN security list and the VM firewall (`iptables`/`firewalld` on Oracle images).
+4. `cd infrastructure && docker compose up -d --build`.
+5. Terminate HTTPS in front of nginx (for example a host-level Caddy or certbot + nginx proxying to the `HTTP_PORT`), keeping the `Origin` header intact. `COOKIE_SECURE=true` requires HTTPS for admin sign-in on anything other than localhost.
+
+`npm run deploy` (in `frontend/`) still deploys the static frontend alone to GitHub Pages. Without a backend, the frontend shows sample posts and contact/admin actions report that the server is unavailable rather than claiming success.
 
 ## Checks
 
 ```sh
-npm run build
-npm run test:server
-npm test -- --watchAll=false
+cd frontend && npm run build && npm test -- --watchAll=false
+cd backend && mvn test        # needs Docker: starts PostgreSQL via Testcontainers
 ```
 
-API tests use isolated temporary directories and cover authorization, CSRF origin checks, draft visibility, publishing, duplicate slugs, persistent storage, comment moderation, contact validation, and upload validation.
+Backend tests run against a real PostgreSQL container and cover authorization, CSRF origin checks, draft visibility, publishing, duplicate slugs, comment moderation, contact validation, upload validation, body limits, and compatibility with hashes from the setup script.
 
 ## Sources and assets
 
