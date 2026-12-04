@@ -119,7 +119,6 @@ main:focus {
 .hero-media img {
   opacity: 0;
   transition: opacity 1.4s ease;
-  filter: saturate(0.73);
 }
 .hero-media img.is-active {
   opacity: 0.85;

@@ -73,9 +73,11 @@ public class ApiGuardFilter extends OncePerRequestFilter {
     }
 
     private static boolean readsBody(String method, String path) {
+        // Raw file uploads are streamed to disk by AdminController with their own size limits.
         return (method.equals("POST") || method.equals("PUT"))
                 && path.startsWith("/api/")
                 && !path.equals("/api/logout")
+                && !path.equals("/api/admin/uploads/file")
                 && !path.startsWith("/api/admin/comments/");
     }
 

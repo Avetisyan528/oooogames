@@ -17,8 +17,9 @@ h2,
 h3 {
   font-weight: 700;
 }
-img,
-video {
+/* Artwork keeps its original colours; only the brand marks stay monochrome. */
+.brand-logo,
+.hero-eye {
   filter: grayscale(1);
 }
 .brand {
@@ -254,7 +255,6 @@ video {
 .showcase-band .hero-media img,
 .showcase-band .hero-media video {
   object-position: center 57%;
-  filter: grayscale(1) contrast(1.1);
 }
 .showcase-band .hero-media img.is-active {
   opacity: 0.7;
@@ -435,9 +435,7 @@ video {
 .featured-image {
   background: #080808;
 }
-.featured-image > img {
-  filter: grayscale(1) contrast(1.06);
-}
+
 .featured-image-label,
 .temporary-label {
   border-radius: 0;

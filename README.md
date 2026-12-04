@@ -1,28 +1,40 @@
 # ooOo Games website
 
-A responsive React website using shadcn/ui components based on Radix, Tailwind CSS, and Lucide icons. Built in the existing Create React App project, with the structure from the three supplied documents. The current visual identity follows the supplied black-and-white ooOo business cards: geometric uppercase type, outlined dot grids, diagonal stripes, angular borders, and an inverted white studio section.
+The ooOo Games studio site: a public site in English, Armenian and Russian (portfolio, services, about and team, blog, contact) and a studio admin where each team member signs in with their own account. React (Create React App, Tailwind, shadcn/ui) + Spring Boot 4 (Java 25) + PostgreSQL 18, deployed with Docker Compose.
 
 ## Project layout
 
 | Folder | What it contains |
 |---|---|
-| `frontend/` | React app (Create React App, Tailwind, shadcn/ui) and its `Dockerfile` (build + nginx image) |
-| `backend/` | Spring Boot 4 API (Java 25, Maven), Flyway migrations in `src/main/resources/db/migration/`, its `Dockerfile` |
+| `frontend/` | React app and its `Dockerfile` (build + nginx image). Public pages in `src/pages/`, admin in `src/admin/`, UI text in `src/i18n/messages.js` |
+| `backend/` | Spring Boot API, Flyway migrations in `src/main/resources/db/migration/`, its `Dockerfile` |
 | `infrastructure/` | Docker Compose stack, nginx site config, `.env` (secrets, git-ignored), setup script |
 
-The Compose stack runs three services: `web` (nginx serving the React build at `/oooogames/`, proxying `/api/` to the backend, serving `/uploads/` from a shared volume), `backend` (Spring) and `db` (PostgreSQL 18).
+## Addresses
+
+| URL | What |
+|---|---|
+| `/en/`, `/hy/`, `/ru/` | Home: hero → featured work (`#work`) → services → studio and team → latest stories → contact |
+| `/{lang}/portfolio`, `/{lang}/portfolio/<slug>` | Portfolio (`?category=<slug>` filter) and project pages |
+| `/{lang}/services`, `/{lang}/services/<slug>` | Services; “request” buttons open `/{lang}/contact?service=…&project=…&media=…` |
+| `/{lang}/about` (`#team`), `/{lang}/team/<slug>` | About us with the team section; member profiles with their credited work |
+| `/{lang}/blog`, `/{lang}/blog/<slug>` | Stories |
+| `/{lang}/contact`, `/{lang}/privacy`, `/{lang}/terms` | Contact form, legal placeholders |
+| `/admin` | Studio admin (not linked from the public navigation) |
+
+**Language choice.** A URL with a language always wins. A URL without one (`/`, `/portfolio/timesplit`) is redirected by the server (nginx → `GET /api/locale-redirect`) to: the language the visitor picked in the switcher before (cookie `oooo_locale`), else the best `Accept-Language` match by weight (regional variants count, e.g. `ru-UA` → `ru`), else English. The switcher keeps the visitor on the same page.
+
+**Old links keep working.** `/oooogames/...` → 301 to the same path at the root. Old hash routes (`/oooogames/#/games/timesplit`, `#/team`, `#/blog/<slug>`) are mapped by the app after the redirect; `/games/<slug>` → `/{lang}/portfolio/<slug>` and `/team` → `/{lang}/about#team`. Renamed project or post slugs redirect to the current address (`slug_redirects`).
 
 ## Run with Docker Compose
 
 Requires Docker and Node.js 22.9+ (only for the setup script).
 
 ```sh
-node infrastructure/scripts/setup.mjs   # creates infrastructure/.env with ADMIN_PASSWORD_HASH and POSTGRES_PASSWORD
+node infrastructure/scripts/setup.mjs   # creates infrastructure/.env (POSTGRES_PASSWORD, and a first admin password, see below)
 cd infrastructure
-docker compose up -d --build
+docker compose up -d --build            # http://localhost:8080/  — admin at http://localhost:8080/admin
 ```
-
-Open http://localhost:8080/oooogames/ (admin: http://localhost:8080/oooogames/#/admin). Navigation uses hash routes, which also keeps the frontend compatible with GitHub Pages.
 
 ## Develop locally
 
@@ -31,63 +43,82 @@ Requires Node.js 22.9+, Java 25 and Maven.
 ```sh
 cd infrastructure && docker compose -f compose.yaml -f compose.dev.yaml up -d db   # PostgreSQL on 127.0.0.1:5432
 cd backend && mvn spring-boot:run                                                  # API on :3001, reads ../infrastructure/.env
-cd frontend && npm install && npm start                                            # http://127.0.0.1:3000/oooogames
+cd frontend && npm install && npm start                                            # http://localhost:3000/ (proxies /api and /uploads to :3001)
 ```
 
-The development server proxies /api and /uploads to the backend on port 3001.
+## Accounts and the first administrator
 
-## Administrator setup
+Accounts live in the database; passwords are stored as Argon2id hashes. There are no default passwords and no shared credential. Roles: the **main administrator** (owner) manages team profiles, accounts, permissions and the homepage hero; **members** get per-operation permissions (create/edit/publish projects, write/edit/publish stories, manage categories, services, inquiries, comments) and per-project editor rights. Being credited on a project does not grant edit rights.
 
-`node infrastructure/scripts/setup.mjs` generates a strong random administrator password, displays it once, and writes only its scrypt hash to the ignored `infrastructure/.env`, along with a random POSTGRES_PASSWORD. Values already present are never changed. To rotate the admin password, delete the ADMIN_PASSWORD_HASH line, run setup again, and restart the backend. Never put credentials in REACT_APP_ variables.
+**Fresh installation** — create the main administrator with a single-use link (valid 7 days, only its SHA-256 is stored):
 
-Administration has no default password and is not linked in public navigation. Authorization is enforced on the server. Sessions are stored (hashed) in PostgreSQL, last 8 hours, and use HttpOnly, SameSite=Strict cookies, plus Secure when COOKIE_SECURE=true. Mutating requests require an Origin matching PUBLIC_ORIGIN, and login/contact/comment routes have basic IP rate limits.
+```sh
+cd infrastructure && docker compose run --rm backend --owner-invite=you@example.com
+# local: cd backend && mvn spring-boot:run -Dspring-boot.run.arguments=--owner-invite=you@example.com
+```
 
-The editor supports draft/published posts, Blog/News/Events categories, image uploads, YouTube/Vimeo videos, comment moderation, and contact inquiries. Unapproved comments and draft posts are never returned by public APIs. A contact success means the inquiry was saved in the admin inbox; there is no email-delivery service configured.
+Open the printed link and choose a password (at least 12 characters). Running the command again for an existing login issues a new link (and reactivates the account as main administrator): this is also the recovery path if the owner is locked out. Set `PUBLIC_ORIGIN` so the printed link uses the real address.
 
-## Replace placeholder content
+**Upgrading the current site** (it uses the shared `ADMIN_PASSWORD_HASH`): on first start of the new backend, when no main administrator exists, that hash becomes the password of a main administrator account named `OWNER_LOGIN` (default `admin`). Sign in at `/admin` with `admin` and the old password, change it under *Account* (it is re-hashed with Argon2id on first sign-in), then invite the team. After that `ADMIN_PASSWORD_HASH` is ignored and can be removed from `.env`.
 
-- `frontend/src/data/site.js`: studio text, contact details, social links, team profiles, game descriptions, store links, screenshots, and service descriptions.
-- Set `site.promoVideo` to the final MP4/WebM URL to replace the home slideshow with a muted looping video.
-- Each game’s `trailer` accepts a YouTube or Vimeo link.
-- `frontend/public/images/`: replace the three temporary stock images and add team photos.
-- `frontend/src/data/posts.json`: seed posts for a fresh content store and fallback preview. All supplied posts are explicitly labeled samples.
-- The backend imports the seed once, into an empty database. After that, edit posts through the admin panel; changing the seed does not overwrite saved content.
-- Privacy and terms pages are labeled draft placeholders for the studio’s final text.
-- The supplied eye logo is stored unchanged at `frontend/public/brand/oooo-eye.png` and used in the header, hero, footer, and favicon.
-- `frontend/src/brand.css` contains the business-card-inspired monochrome design. Game images use a reversible CSS grayscale filter; original assets retain their colors.
-- The local Chakra Petch and Space Grotesk fonts and their OFL licenses live in `frontend/public/fonts/`.
+**Team members** — under *Team* create the profile, under *Accounts* create the login, link it to the profile, set permissions and send the invitation link (or a password-reset link later). Links are single-use, expire (invites 7 days, resets 24 hours) and can be revoked; using a reset link signs the account out everywhere. Deactivating an account ends its sessions but keeps the member's credits, bylines and profile (“former team member”). The last active main administrator cannot be deactivated or demoted.
+
+## Content and data migration
+
+Flyway applies these automatically on backend start; every statement is idempotent (`if not exists`, `on conflict do nothing`), and the seed uses fixed IDs, so a rerun never duplicates content:
+
+- `V2__studio_platform.sql` — accounts, sessions, invitation/reset tokens, team members, categories, projects (+ media, credits, editors), services, slug redirects, site settings. Converts existing post titles, excerpts and bodies to `{"en": …}` without losing text, keeps post IDs, slugs and dates, and extends inquiries (status, assignee, service/project/media reference, language). Existing inquiries, comments and uploads are untouched.
+- `V3__seed_portfolio.sql` — moves the portfolio into the database: categories (Games, Interactive experiences, VR, 3D art, Education, Game jams, with hy/ru names), TimeSplit (featured, with its gallery), Truth Dealer, GTC Sandbox VR and Puff’s Adventure (published at their old slugs so shared links survive; the last three are flagged “temporary artwork”), **State Mixer as a draft** (not public), the services (3D character modeling is inactive until its responsible artist and work are set up), and the homepage hero (poster: a TimeSplit screenshot until the reel exists).
+
+Before upgrading production, back up the database and uploads (below). `V1__init.sql` is never edited.
+
+## Editing content
+
+- **Portfolio** — *Projects*: localized text tabs (missing translations are marked; visitors see English with a matching `lang` attribute), slug, cover, ordered gallery (images/video), development status, categories, authors and co-authors (ordered, from team profiles; a person can’t be in both), links, featured flag. Save, *Preview* in any language, then publish / unpublish / archive. *Categories*: create, translate, rename, reorder, archive; the public filter only lists categories with published work.
+- **Services** — responsible members (inquiries for the service go to the first one with an active account), related projects, request button text.
+- **Inquiries** — *My requests* shows what is assigned to you; the main administrator (or anyone with inquiry management) sees all, reassigns, and receives everything unassigned. Each request keeps the service, project and gallery item it came from.
+- **Homepage hero** — video (MP4/WebM upload ≤150 MB or HTTPS URL), poster, localized headline, text and buttons. Visitors with reduced motion, or when the video is missing or fails, see the poster; the video plays muted and inline with a pause button.
+- **Fonts** — the bundled Chakra Petch and Space Grotesk only cover Latin; Armenian and Cyrillic currently use system fonts (`src/redesign.css`). Add multi-script webfonts (e.g. Noto Sans Armenian) to `public/fonts/` for a consistent look.
+
+## Review before deploying
+
+1. Backend and frontend checks (below) pass.
+2. Restore a copy of the production database locally (`pg_dump` below → `psql` into the dev database), start the backend, and confirm the migration log reaches v3; check that existing posts, comments and inquiries appear in `/admin`, and that you can sign in as `admin` with the current password.
+3. Walk the journeys: create a category and a featured project with an author and a co-author → it is on Home, in the filter, on its page and on both profiles; open an Armenian project URL, refresh, switch to Русский; invite a member, accept, change the password, confirm they can’t edit others’ projects; from a project in the 3D service, “Request similar” → it lands in the assigned artist’s *My requests* with the image attached; a draft story is hidden publicly but visible in preview; with “reduce motion” enabled the hero shows the poster; `/oooogames/#/games/timesplit` opens the project.
+4. Have native speakers review `src/i18n/messages.js` (hy, ru) and the seeded hy/ru texts in `V3__seed_portfolio.sql`.
+5. Replace the privacy/terms placeholders, and supply real artwork for the temporary-art projects.
 
 ## Storage and deployment
 
-Posts, comments, inquiries and sessions live in PostgreSQL (`db-data` volume); uploaded images live in the `uploads` volume. Back up both (from `infrastructure/`):
+Posts, projects, accounts and inquiries live in PostgreSQL (`db-data` volume); uploads in the `uploads` volume. Back up both (from `infrastructure/`):
 
 ```sh
 docker compose exec db pg_dump -U oooo oooo > backup.sql
 docker run --rm -v oooogames_uploads:/u -v "$PWD":/b alpine tar czf /b/uploads.tgz -C /u .
 ```
 
-Migrating from the old Node store: on first start against an empty database, mount a copy of `.data/content.json` at `/app/seed/posts.json` in the backend service instead of `posts.json` (posts, comments and inquiries are imported) and copy `.data/uploads/*` into the `uploads` volume.
+Migrating from the old Node store: on first start against an empty database, mount a copy of `.data/content.json` at `/app/seed/posts.json` in the backend service instead of `posts.json` and copy `.data/uploads/*` into the `uploads` volume.
+
+The site is now served from the domain root; nginx redirects the former `/oooogames/` address. The GitHub Pages deploy scripts were removed: the site needs the backend (language redirects, content).
 
 ### Oracle Cloud free VM
 
-All images are multi-arch, so this works on both the Ampere A1 (ARM) and the 1 GB AMD micro shape; the backend idles around 180 MB.
+All images are multi-arch (Ampere A1 or the 1 GB AMD micro shape); the backend is capped by `BACKEND_MEMORY` (default 512m).
 
 1. Install Docker Engine and the Compose plugin, clone the repo, and run `node infrastructure/scripts/setup.mjs` (or create `infrastructure/.env` from `.env.example`).
 2. In `infrastructure/.env` set `HTTP_PORT=80` and `PUBLIC_ORIGIN=https://your-domain` (the exact URL visitors use).
-3. Open port 80/443 in both the VCN security list and the VM firewall (`iptables`/`firewalld` on Oracle images).
+3. Open port 80/443 in both the VCN security list and the VM firewall.
 4. `cd infrastructure && docker compose up -d --build`.
-5. Terminate HTTPS in front of nginx (for example a host-level Caddy or certbot + nginx proxying to the `HTTP_PORT`), keeping the `Origin` header intact. `COOKIE_SECURE=true` requires HTTPS for admin sign-in on anything other than localhost.
-
-`npm run deploy` (in `frontend/`) still deploys the static frontend alone to GitHub Pages. Without a backend, the frontend shows sample posts and contact/admin actions report that the server is unavailable rather than claiming success.
+5. Terminate HTTPS in front of nginx, keeping the `Origin` and `Accept-Language` headers intact. `COOKIE_SECURE=true` requires HTTPS for admin sign-in on anything other than localhost.
 
 ## Checks
 
 ```sh
 cd frontend && npm run build && npm test -- --watchAll=false
-cd backend && mvn test        # needs Docker: starts PostgreSQL via Testcontainers
+cd backend && mvn test        # needs Docker: PostgreSQL via Testcontainers
 ```
 
-Backend tests run against a real PostgreSQL container and cover authorization, CSRF origin checks, draft visibility, publishing, duplicate slugs, comment moderation, contact validation, upload validation, body limits, and compatibility with hashes from the setup script.
+Backend tests run against real PostgreSQL: the migrated portfolio (State Mixer private), owner migration and Argon2id upgrade, invitations and resets (single use, expiry, session invalidation), per-record permissions, credits and profiles, category filters, service routing of inquiries (with the gallery item), reassignment, deactivation keeping credits, the last-owner guard, drafts and scheduled posts, slug redirects, comments, uploads, body limits and locale negotiation. Frontend tests cover locale redirects, old links, the language switch on a project page, credits, the filter, the hero poster under reduced motion, the offline fallback and localized contact validation.
 
 ## Sources and assets
 

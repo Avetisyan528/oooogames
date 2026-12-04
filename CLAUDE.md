@@ -18,13 +18,14 @@ The ooOo Games studio website, split into three top-level folders:
 ## Commands
 
 ```sh
-node infrastructure/scripts/setup.mjs     # create/complete infrastructure/.env: ADMIN_PASSWORD_HASH (prints password once) + POSTGRES_PASSWORD
-cd infrastructure && docker compose up -d --build     # full stack on http://localhost:${HTTP_PORT:-8080}/oooogames/
+node infrastructure/scripts/setup.mjs     # create/complete infrastructure/.env: POSTGRES_PASSWORD (+ legacy ADMIN_PASSWORD_HASH, see Auth)
+cd infrastructure && docker compose up -d --build     # full stack on http://localhost:${HTTP_PORT:-8080}/  (admin: /admin)
+cd infrastructure && docker compose run --rm backend --owner-invite=you@example.com   # single-use link for the main administrator
 
 # Local dev: DB in Docker, backend and frontend on the host
 cd infrastructure && docker compose -f compose.yaml -f compose.dev.yaml up -d db   # Postgres on 127.0.0.1:5432
 cd backend && mvn spring-boot:run        # API on :3001; reads ../infrastructure/.env via spring.config.import
-cd frontend && npm start                 # CRA on :3000; src/setupProxy.js proxies /api and /uploads to :3001
+cd frontend && npm start                 # CRA on :3000 (open /en/); src/setupProxy.js proxies /api and /uploads to :3001
 
 cd backend && mvn test                   # integration tests; needs Docker (Testcontainers postgres:18-alpine)
 cd backend && mvn test -Dtest=StudioApiTest#verifiesHashesCreatedByNodeSetup   # a single test
@@ -34,7 +35,7 @@ cd frontend && npm run build             # production React build
 
 ## Architecture
 
-**API contract.** The React app talks to the backend only through `frontend/src/lib/api.js`. Every request uses `credentials: "include"` and JSON. Every error response has the shape `{"error": "<message shown to the user>"}`, and the UI displays those messages word for word, so changing one changes what visitors see. JSON field names come from the Java record component names (`Post`, and the `StudioStore.Comment`, `PublicComment` and `Inquiry` records). Admin content returns posts newest first and comments and inquiries oldest first; the admin UI reverses the last two.
+**API contract.** The React app talks to the backend only through `frontend/src/lib/api.js`. Every request uses `credentials: "include"` and JSON. Every error response has the shape `{"error": "<message shown to the user>"}`, and the UI displays those messages word for word, so changing one changes what visitors see. JSON field names come from the Java record component names (`Post`, `PortfolioStore.Project`/`Card`/`Category`, `ServiceStore.Service`, `TeamController.PublicMember`, `StudioStore.Comment`/`Inquiry`, …). Localized fields are objects `{en, hy, ru}` (jsonb columns; `I18n.text` validates them, English is the fallback). Public `/api/portfolio/{slug}` and `/api/posts/{slug}` return `{redirect: newSlug}` for renamed slugs. Public pages translate server error messages via `server.<English message>` keys in `frontend/src/i18n/messages.js`, so keep those in sync when changing public error text.
 
 **Request pipeline.** The checks happen in a specific order and are split across two classes:
 1. `ApiGuardFilter` runs on every request:
@@ -42,21 +43,22 @@ cd frontend && npm run build             # production React build
    - It requires `Content-Type: application/json`, except on logout and comment moderation.
    - It buffers the request body with a size limit: 100 KB normally, 8 MB on `/api/admin/uploads`.
    - It sets `Cache-Control: no-store` and `nosniff` on responses.
-2. The interceptor in `WebConfig` requires an admin session on `/api/admin/**`. This check deliberately sits in Spring MVC's path matching rather than the filter, so that encoded-path tricks can't get past it.
-3. Controllers throw `ApiException(status, message)`, and `ApiExceptionHandler` maps every exception to the `{error}` shape. Unknown routes and wrong methods return 404 `"Not found."`.
+2. The interceptor in `WebConfig` requires a signed-in account on `/api/admin/**` and `/api/account/**` and stores a `CurrentUser` request attribute. This check deliberately sits in Spring MVC's path matching rather than the filter, so that encoded-path tricks can't get past it.
+3. Controllers check permissions per operation and per record (`CurrentUser.require(...)`, owner-only actions, `PortfolioStore.editorRight` for project editors; credits never grant edit rights), throw `ApiException(status, message)`, and `ApiExceptionHandler` maps every exception to the `{error}` shape. Unknown routes and wrong methods return 404 `"Not found."`.
 
-**Auth.** `ADMIN_PASSWORD_HASH` has the form `salt:hex`, using scrypt with N=16384, r=8, p=1 and a 64-byte key, where the salt is the hex string's UTF-8 bytes. That's byte-for-byte what Node's `scryptSync` produces, so `infrastructure/scripts/setup.mjs` and `PasswordHasher` must stay in sync. A test checks a Node-generated hash. The session cookie `oooo_session` holds a random token, and the `admin_sessions` table stores only that token's SHA-256. Rate limits (`RateLimiter`) live in memory per client IP. The real client IP comes from nginx's `X-Forwarded-For`, which nginx overwrites rather than appends, and Spring reads it via `server.forward-headers-strategy=native`.
+**Auth.** Accounts are rows in `accounts` (login, Argon2id hash via `Passwords`, role `owner`|`member`, a `permissions` jsonb list, optional link to a `team_members` profile). `Passwords` still verifies the legacy `scrypt$salt:hex` form (N=16384, r=8, p=1, 64-byte key; byte-for-byte Node `scryptSync`, so `setup.mjs` must stay compatible; a test checks a Node-generated hash) and re-hashes on sign-in. `OwnerBootstrap` turns `ADMIN_PASSWORD_HASH` into the `OWNER_LOGIN` owner account once, when no owner exists; `--owner-invite=<login>` prints a single-use link and exits (also the lockout recovery). Invitation/reset links live in `account_tokens` (SHA-256 only, expiring, single use, revocable); accepting one ends all the account's sessions. The session cookie `oooo_session` holds a random token, and `sessions` stores only its SHA-256. Rate limits (`RateLimiter`) live in memory per client IP and per login. The real client IP comes from nginx's `X-Forwarded-For`, which nginx overwrites rather than appends, and Spring reads it via `server.forward-headers-strategy=native`.
 
 **Data.**
 - Schema changes go in new Flyway files under `backend/src/main/resources/db/migration/`. Never edit `V1__init.sql` after a deployment.
 - A post's `date` field maps to the `publish_date` column, as text that is either `YYYY-MM-DD` or `''`.
 - Post IDs are text, because the seed IDs such as `sample-timesplit` aren't UUIDs.
+- `V3__seed_portfolio.sql` seeds the portfolio, categories, services and hero with fixed IDs (`on conflict do nothing`); State Mixer is a draft. Project/post slugs are permanent URLs: renames add rows to `slug_redirects`.
 - `SeedRunner` imports `SEED_FILE` exactly once, guarded by an `app_meta` row. It defaults to `../frontend/src/data/posts.json` when run locally, and in Compose that file is bind-mounted at `/app/seed/posts.json`. It also accepts a legacy Node `.data/content.json`.
 - The React app also shows `posts.json` as a fallback when the API is unreachable.
 
-**Uploads.** The backend writes `<uuid>.png|jpg|webp` files into `UPLOADS_DIR`, detecting the type from the file's magic bytes. The default is `backend/.data/uploads` locally and the `uploads` volume in Compose. It returns the root-relative URL `/uploads/<name>`, without the `/oooogames` prefix. In Docker, nginx serves those files from the shared volume. In local dev, `WebConfig` registers a resource handler that serves them instead.
+**Uploads.** The backend writes `<uuid>.png|jpg|webp|mp4|webm` files into `UPLOADS_DIR`, detecting the type from the file's magic bytes: base64 JSON images on `/api/admin/uploads` (8 MB body), raw bodies on `/api/admin/uploads/file` (images ≤10 MB, video ≤150 MB; skipped by the filter's body buffering, nginx allows 160m there). The default is `backend/.data/uploads` locally and the `uploads` volume in Compose. It returns the root-relative URL `/uploads/<name>`. In Docker, nginx serves those files from the shared volume. In local dev, `WebConfig` registers a resource handler that serves them instead.
 
-**Frontend routing.** The app uses `HashRouter` under `frontend/package.json` `homepage` `/oooogames`, so every asset reference to `public/` must go through `asset()` from `src/data/site.js`. The shell, navigation, footer and Home page live in `src/App.js`. The other public pages are in `src/pages/PublicPages.jsx`. The admin UI is `src/pages/Admin.jsx` at `#/admin`, which is deliberately left out of the navigation. The CSS is layered: `index.css`, then `App.css`, then `pages/pages.css`, then `brand.css` last, which overrides the others.
+**Frontend routing.** `BrowserRouter` at the site root (`homepage: "/"`): public pages under `/:locale/` (`en`, `hy`, `ru`) in `src/App.js` (shell, navigation, language switcher, footer) and `src/pages/*.jsx`; the admin is a lazy-loaded app at `/admin/*` in `src/admin/`, deliberately left out of the navigation, which reuses `ProjectView` and `ArticleView` for previews. Unprefixed paths are redirected to a locale by nginx → `GET /api/locale-redirect` (`LocaleController`: cookie `oooo_locale`, then Accept-Language weights, then English) and, in the client, by `LocaleRedirect` (mirrors it via `src/lib/locale.js`, also mapping old `#/...` hash routes, `/games` → `/portfolio`, `/team` → `/about#team`). nginx 301s the old `/oooogames/` prefix to the root. UI text lives in `src/i18n/messages.js` (`useI18n()`: `t`, `tn` for plurals, `loc`/`Text` for localized content). Public data loads through `usePublic()` in `src/lib/content.js`, which falls back to the bundled `site.js`/`posts.json` content when the API is unreachable. Asset references to `public/` go through `asset()` from `src/data/site.js`. The CSS is layered: `index.css`, `App.css`, `pages/pages.css`, `brand.css`, then `redesign.css` last (hero, portfolio, credits, switcher, hy/ru typography). Artwork shows in its original colours; only the brand marks are grayscale.
 
 ## Constraints
 

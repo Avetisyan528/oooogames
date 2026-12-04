@@ -63,13 +63,19 @@ public class SeedRunner implements ApplicationRunner {
                     Boolean.TRUE.equals(c.get("approved")),
                     instant(c.get("createdAt")));
         for (Map<String, Object> i : maps(state.get("inquiries")))
-            store.addInquiry(
+            store.addInquiry(new StudioStore.NewInquiry(
                     id(i),
                     Input.text(i, "name", 100),
                     Input.text(i, "email", 254),
                     Input.text(i, "message", 10_000),
                     Input.text(i, "service", 100),
-                    instant(i.get("createdAt")));
+                    null,
+                    null,
+                    null,
+                    "",
+                    I18n.FALLBACK,
+                    null,
+                    instant(i.get("createdAt"))));
         return count;
     }
 
@@ -82,7 +88,7 @@ public class SeedRunner implements ApplicationRunner {
             String updatedAt = data.get("updatedAt") instanceof String s && !s.isEmpty()
                     ? instant(s).toString()
                     : null;
-            store.insertPost(Post.fromInput(data, id(data), updatedAt), base.minusMillis(i));
+            store.insertPost(id(data), Post.fromInput(data), base.minusMillis(i), updatedAt, null);
         }
         return items.size();
     }

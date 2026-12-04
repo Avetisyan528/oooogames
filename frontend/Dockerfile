@@ -12,5 +12,6 @@ COPY tailwind.config.js jsconfig.json components.json ./
 RUN npm run build
 
 FROM nginx:1.28-alpine
-# package.json "homepage" makes the app live under /oooogames/.
-COPY --from=build /app/build /usr/share/nginx/html/oooogames
+# The app is served from the site root (package.json "homepage": "/"); nginx redirects the old
+# /oooogames/ address there.
+COPY --from=build /app/build /usr/share/nginx/html

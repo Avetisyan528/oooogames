@@ -1,5 +1,7 @@
 # ooOo Games: React (nginx) + Spring Boot API + PostgreSQL.
-#   cd infrastructure && docker compose up -d --build      -> http://localhost:8080/oooogames/
+#   cd infrastructure && docker compose up -d --build      -> http://localhost:8080/  (admin: /admin)
+# First main administrator (prints a single-use link):
+#   docker compose run --rm backend --owner-invite=you@example.com
 # Configuration comes from infrastructure/.env (see .env.example).
 name: oooogames
 
@@ -29,7 +31,10 @@ services:
       DATABASE_URL: jdbc:postgresql://db:5432/oooo
       DATABASE_USER: oooo
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      # Legacy shared password (scrypt). On first start it becomes the main administrator account
+      # OWNER_LOGIN in the database; afterwards it is ignored and can be removed.
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      OWNER_LOGIN: ${OWNER_LOGIN:-admin}
       # The exact URL visitors use (scheme + host + port). Mutating API calls from other origins are rejected.
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:8080}
       # Keep true whenever the site is served over HTTPS.

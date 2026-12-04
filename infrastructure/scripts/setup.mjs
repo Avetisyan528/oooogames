@@ -1,5 +1,8 @@
 // Creates or completes the private infrastructure/.env file:
-//   ADMIN_PASSWORD_HASH  scrypt hash of a new random admin password (printed once)
+//   ADMIN_PASSWORD_HASH  scrypt hash of a new random password (printed once) for the first main
+//                        administrator account, created as OWNER_LOGIN (default "admin") on the
+//                        backend's first start when no administrator exists. Alternative without
+//                        a password in .env: docker compose run --rm backend --owner-invite=<login>
 //   POSTGRES_PASSWORD    random database password for Docker Compose
 // Values already set in .env are never changed. Run with: node infrastructure/scripts/setup.mjs
 import { randomBytes, scryptSync } from "node:crypto";
@@ -36,7 +39,8 @@ setIfMissing("POSTGRES_PASSWORD", randomBytes(24).toString("hex"));
 if (!added.length) {
   console.log(
     "infrastructure/.env already contains ADMIN_PASSWORD_HASH and POSTGRES_PASSWORD; nothing changed.\n" +
-      "To rotate the administrator password, delete the ADMIN_PASSWORD_HASH line and run this again.",
+      "Passwords are changed in the admin (/admin → Account). To regain access to the main\n" +
+      "administrator account: docker compose run --rm backend --owner-invite=<login>",
   );
 } else {
   await fs.writeFile(ENV_FILE, env, { mode: 0o600 });
@@ -45,7 +49,9 @@ if (!added.length) {
     console.log(
       "\nAdministrator password (shown once, keep it in your password manager):\n\n" +
         password +
-        "\n\nRestart the backend (docker compose up -d), then open /oooogames/#/admin." +
+        '\n\nStart the stack (docker compose up -d --build), open /admin and sign in as "admin"\n' +
+        "(or your OWNER_LOGIN) with this password, then change it under Account.\n" +
+        "This only creates the account while no main administrator exists." +
         "\nThe password cannot be recovered from the stored hash.",
     );
 }

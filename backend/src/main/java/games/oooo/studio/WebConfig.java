@@ -29,19 +29,23 @@ public class WebConfig implements WebMvcConfigurer {
         }
     }
 
-    /** Every /api/admin route requires a valid administrator session. */
+    /**
+     * Every /api/admin and /api/account route requires a signed-in, active account. The account is
+     * exposed to controllers as the {@link CurrentUser#ATTRIBUTE} request attribute; each operation
+     * then checks its own permission.
+     */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new HandlerInterceptor() {
                     @Override
                     public boolean preHandle(
                             HttpServletRequest request, HttpServletResponse response, Object handler) {
-                        if (!sessions.isValid(request))
+                        if (sessions.current(request).isEmpty())
                             throw new ApiException(401, "Please sign in to continue.");
                         return true;
                     }
                 })
-                .addPathPatterns("/api/admin/**");
+                .addPathPatterns("/api/admin/**", "/api/account/**");
     }
 
     /**
