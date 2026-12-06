@@ -9,7 +9,6 @@ import {
   Routes,
   useLocation,
   useNavigate,
-  useParams,
 } from "react-router-dom";
 import { ArrowUpRight, Globe, Menu } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -21,16 +20,23 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "./components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "./components/ui/dropdown-menu";
 import { Brand, LocalLink } from "./components/site";
 import {
   I18nProvider,
   LANGUAGE_NAMES,
   LOCALES,
-  isLocale,
   useI18n,
 } from "./i18n";
 import { legacyPath, preferredLocale, saveLocale } from "./lib/locale";
-import { site } from "./data/site";
+import { usePublic } from "./lib/content";
+import { SocialLinks } from "./components/social";
 import Home from "./pages/Home";
 import { Portfolio, ProjectPage } from "./pages/Portfolio";
 import { ServicePage, Services } from "./pages/Services";
@@ -38,6 +44,7 @@ import { About, MemberPage } from "./pages/About";
 import { Blog, BlogPost } from "./pages/Blog";
 import { Contact } from "./pages/Contact";
 import Legal from "./pages/Legal";
+import Links from "./pages/Links";
 import NotFound from "./pages/NotFound";
 import "./App.css";
 import "./pages/pages.css";
@@ -65,29 +72,32 @@ function useLocaleSwitch() {
   };
 }
 
+/**
+ * A globe button that opens the list of languages (Radix dropdown menu: arrow keys, typeahead,
+ * Escape and outside clicks all work, and focus returns to the globe when it closes).
+ */
 export function LanguageSwitcher({ className = "" }) {
   const { locale, t } = useI18n();
   const switchTo = useLocaleSwitch();
   return (
-    <div
-      className={`language-switcher ${className}`}
-      role="group"
-      aria-label={t("lang.label")}
-    >
-      <Globe size={15} aria-hidden="true" />
-      {LOCALES.map((l) => (
-        <button
-          key={l}
-          type="button"
-          lang={l}
-          aria-pressed={l === locale}
-          className={l === locale ? "is-active" : ""}
-          onClick={() => l !== locale && switchTo(l)}
-        >
-          {LANGUAGE_NAMES[l]}
-        </button>
-      ))}
-    </div>
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger
+        className={`language-trigger ${className}`}
+        aria-label={t("lang.menu", { name: LANGUAGE_NAMES[locale] })}
+        title={t("lang.label")}
+      >
+        <Globe size={19} aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" aria-label={t("lang.label")}>
+        <DropdownMenuRadioGroup value={locale} onValueChange={(l) => l !== locale && switchTo(l)}>
+          {LOCALES.map((l) => (
+            <DropdownMenuRadioItem key={l} value={l} lang={l}>
+              {LANGUAGE_NAMES[l]}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -118,7 +128,7 @@ function Navigation() {
             </NavLink>
           ))}
         </nav>
-        <LanguageSwitcher className="desktop-switcher" />
+        <LanguageSwitcher className="header-language" />
         <Button asChild className="contact-nav">
           <LocalLink to="/contact">
             {t("nav.contact")} <ArrowUpRight />
@@ -150,7 +160,6 @@ function Navigation() {
                 ),
               )}
             </nav>
-            <LanguageSwitcher className="mobile-switcher" />
           </DialogContent>
         </Dialog>
       </div>
@@ -160,6 +169,7 @@ function Navigation() {
 
 function Footer() {
   const { t } = useI18n();
+  const socials = usePublic("/site").data?.socials;
   return (
     <footer className="site-footer">
       <div className="shell footer-top">
@@ -170,6 +180,7 @@ function Footer() {
             <br />
             {t("footer.from")}
           </p>
+          <SocialLinks socials={socials} className="footer-social" />
         </div>
         <div className="footer-links">
           <div>
@@ -183,12 +194,6 @@ function Footer() {
             <span>{t("footer.connect")}</span>
             <LocalLink to="/blog">{t("nav.blog")}</LocalLink>
             <LocalLink to="/contact">{t("nav.contact")}</LocalLink>
-            {site.socials.map((s) => (
-              <a key={s.name} href={s.url} target="_blank" rel="noreferrer">
-                {s.name}
-                <ArrowUpRight size={12} />
-              </a>
-            ))}
           </div>
         </div>
       </div>
@@ -246,14 +251,26 @@ function SkipLink() {
   );
 }
 
-/** /:locale/* — validates the locale and renders the public shell in that language. */
-function LocaleLayout() {
-  const { locale } = useParams();
+/** /en/links etc.: the link-in-bio page, without the site header and footer. */
+function BareLayout({ locale, children }) {
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+  return (
+    <I18nProvider locale={locale}>
+      <main id="main-content" tabIndex={-1}>
+        {children}
+      </main>
+    </I18nProvider>
+  );
+}
+
+/** /en/*, /hy/*, /ru/* — the public shell in that language. */
+function LocaleLayout({ locale }) {
   const { hash } = useLocation();
   useEffect(() => {
-    if (isLocale(locale)) document.documentElement.lang = locale;
+    document.documentElement.lang = locale;
   }, [locale]);
-  if (!isLocale(locale)) return <LocaleRedirect />;
   // Old hash links that reached a locale root after the server redirect: /hy/#/games/timesplit.
   if (hash.startsWith("#/"))
     return (
@@ -284,8 +301,7 @@ export function LocaleRedirect() {
 }
 
 /** /hy/games/x and /hy/team keep working after the rename to portfolio and about#team. */
-function LegacyInLocale() {
-  const { locale } = useParams();
+function LegacyInLocale({ locale }) {
   const { pathname, search } = useLocation();
   return (
     <Navigate
@@ -306,23 +322,40 @@ export function AppRoutes() {
           </Suspense>
         }
       />
-      <Route path="/:locale" element={<LocaleLayout />}>
-        <Route index element={<Home />} />
-        <Route path="portfolio" element={<Portfolio />} />
-        <Route path="portfolio/:slug" element={<ProjectPage />} />
-        <Route path="games/*" element={<LegacyInLocale />} />
-        <Route path="services" element={<Services />} />
-        <Route path="services/:slug" element={<ServicePage />} />
-        <Route path="about" element={<About />} />
-        <Route path="team" element={<LegacyInLocale />} />
-        <Route path="team/:slug" element={<MemberPage />} />
-        <Route path="blog" element={<Blog />} />
-        <Route path="blog/:slug" element={<BlogPost />} />
-        <Route path="contact" element={<Contact />} />
-        <Route path="privacy" element={<Legal type="privacy" />} />
-        <Route path="terms" element={<Legal type="terms" />} />
-        <Route path="*" element={<NotFound />} />
-      </Route>
+      {/*
+        One static route per language rather than "/:locale": a dynamic first segment would let
+        public child routes such as /:locale/services outrank /admin/* for /admin/services.
+      */}
+      {LOCALES.map((locale) => (
+        <Route
+          key={locale + "-links"}
+          path={`/${locale}/links`}
+          element={
+            <BareLayout locale={locale}>
+              <Links />
+            </BareLayout>
+          }
+        />
+      ))}
+      {LOCALES.map((locale) => (
+        <Route key={locale} path={`/${locale}`} element={<LocaleLayout locale={locale} />}>
+          <Route index element={<Home />} />
+          <Route path="portfolio" element={<Portfolio />} />
+          <Route path="portfolio/:slug" element={<ProjectPage />} />
+          <Route path="games/*" element={<LegacyInLocale locale={locale} />} />
+          <Route path="services" element={<Services />} />
+          <Route path="services/:slug" element={<ServicePage />} />
+          <Route path="about" element={<About />} />
+          <Route path="team" element={<LegacyInLocale locale={locale} />} />
+          <Route path="team/:slug" element={<MemberPage />} />
+          <Route path="blog" element={<Blog />} />
+          <Route path="blog/:slug" element={<BlogPost />} />
+          <Route path="contact" element={<Contact />} />
+          <Route path="privacy" element={<Legal type="privacy" />} />
+          <Route path="terms" element={<Legal type="terms" />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      ))}
       <Route path="*" element={<LocaleRedirect />} />
     </Routes>
   );

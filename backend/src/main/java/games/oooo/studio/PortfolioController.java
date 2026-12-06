@@ -100,7 +100,9 @@ public class PortfolioController {
     @GetMapping("/admin/projects")
     Map<String, Object> projects(@RequestAttribute(CurrentUser.ATTRIBUTE) CurrentUser user) {
         Set<String> granted = store.editableBy(user.id());
-        List<Map<String, Object>> rows = store.allCards().stream().map(card -> {
+        List<Map<String, Object>> rows = store.allCards().stream()
+                .filter(card -> canSee(user, card.id(), card.publication(), granted))
+                .map(card -> {
                     Map<String, Object> row = new LinkedHashMap<>();
                     row.put("project", card);
                     row.put("canEdit", canEdit(user, card.id(), granted));
@@ -115,6 +117,7 @@ public class PortfolioController {
     @GetMapping("/admin/projects/{id:[a-zA-Z0-9-]+}")
     Map<String, Object> adminProject(@PathVariable String id, @RequestAttribute(CurrentUser.ATTRIBUTE) CurrentUser user) {
         var project = store.byId(id).orElseThrow(() -> new ApiException(404, "Project not found."));
+        if (!canSee(user, id, project.publication(), store.editableBy(user.id()))) throw CurrentUser.forbidden();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("project", project);
         result.put("editors", store.editors(id));
@@ -174,6 +177,17 @@ public class PortfolioController {
         if (publication.equals("published")) requirePublishable(existing.title());
         store.setPublication(id, publication);
         return adminProject(id, user);
+    }
+
+    /**
+     * Published projects are visible to every account; drafts and archived ones only to accounts that
+     * can edit or publish them, or link projects to services.
+     */
+    private boolean canSee(CurrentUser user, String projectId, String publication, Set<String> granted) {
+        return "published".equals(publication)
+                || user.can(CurrentUser.SERVICES_MANAGE)
+                || canEdit(user, projectId, granted)
+                || canPublish(user, projectId);
     }
 
     private boolean canEdit(CurrentUser user, String projectId, Set<String> granted) {

@@ -42,6 +42,13 @@ class JourneyTest extends PostgresTestBase {
         assertThat(slugs(get("/api/services", null).list("services")))
                 .containsExactly("game-development", "prototyping", "game-design");
         assertThat(get("/api/site", null).map("hero")).containsEntry("posterUrl", "/images/timesplit-3.jpg");
+
+        // The sitemap lists published pages in every language, never drafts.
+        String sitemap = get("/api/sitemap.xml", null).body();
+        assertThat(sitemap)
+                .contains("<loc>http://localhost:3000/en/portfolio/timesplit</loc>")
+                .contains("hreflang=\"hy\" href=\"http://localhost:3000/hy/services/prototyping\"")
+                .doesNotContain("state-mixer");
     }
 
     @Test
@@ -122,6 +129,21 @@ class JourneyTest extends PostgresTestBase {
         assertStatus(put("/api/admin/projects/" + projectId, project, member), 403);
         assertStatus(post("/api/admin/projects", project, member), 403);
         assertStatus(put("/api/admin/settings/hero", Map.of("headline", Map.of("en", "x")), member), 403);
+        assertStatus(put("/api/admin/settings/socials", Map.of("socials", List.of()), member), 403);
+        assertStatus(put("/api/admin/settings/legal/terms/en", Map.of("blocks", List.of()), member), 403);
+        assertStatus(put("/api/admin/settings/links", Map.of("items", List.of()), member), 403);
+
+        // Drafts the account cannot edit stay hidden, and uploading needs a right to some content.
+        String stateMixer = get("/api/admin/projects", owner).list("projects").stream()
+                .map(row -> object(row.get("project")))
+                .filter(p -> "state-mixer".equals(p.get("slug")))
+                .map(p -> (String) p.get("id"))
+                .findFirst().orElseThrow();
+        assertThat(get("/api/admin/projects", member).list("projects").stream().map(row -> object(row.get("project")).get("slug")))
+                .contains("timesplit")
+                .doesNotContain("state-mixer");
+        assertStatus(get("/api/admin/projects/" + stateMixer, member), 403);
+        assertStatus(post("/api/admin/uploads", Map.of("data", "AAAA"), member), 403);
 
         // The owner grants editing (not publishing) on this one project.
         project.put("editors", List.of(Map.of("accountId", account, "canPublish", false)));
@@ -129,6 +151,7 @@ class JourneyTest extends PostgresTestBase {
         project.remove("editors");
         project.put("summary", Map.of("en", "Updated by TonX."));
         assertStatus(put("/api/admin/projects/" + projectId, project, member), 200);
+        assertStatus(post("/api/admin/uploads", Map.of("data", "AAAA"), member), 400); // allowed now; not an image
         project.put("publication", "draft");
         assertStatus(put("/api/admin/projects/" + projectId, project, member), 403);
         assertStatus(put("/api/admin/projects/" + projectId + "/publication", Map.of("publication", "archived"), member), 403);
@@ -192,6 +215,56 @@ class JourneyTest extends PostgresTestBase {
 
         // The last owner cannot lock themselves out.
         assertStatus(put("/api/admin/accounts/" + ownerId, Map.of("role", "member", "active", true), owner), 400);
+    }
+
+    @Test
+    void ownerManagesSocialLinksLegalPagesAndTheLinksPage() {
+        String owner = signIn("admin", PASSWORD);
+
+        // Social links: only visible networks with a link reach visitors, in footer order.
+        assertStatus(put("/api/admin/settings/socials", Map.of("socials", List.of(
+                Map.of("network", "x", "url", "https://x.com/oooo", "visible", true),
+                Map.of("network", "instagram", "url", "https://instagram.com/oooo", "visible", true),
+                Map.of("network", "discord", "url", "https://discord.gg/oooo", "visible", false))), owner), 200);
+        assertThat(get("/api/site", null).list("socials")).containsExactly(
+                Map.of("network", "instagram", "url", "https://instagram.com/oooo"),
+                Map.of("network", "x", "url", "https://x.com/oooo"));
+        assertThat(get("/api/admin/settings/socials", owner).list("socials")).hasSize(8);
+        assertStatus(put("/api/admin/settings/socials", Map.of("socials", List.of(
+                Map.of("network", "youtube", "url", "javascript:alert(1)", "visible", true))), owner), 400);
+        assertStatus(put("/api/admin/settings/socials", Map.of("socials", List.of(
+                Map.of("network", "youtube", "url", "", "visible", true))), owner), 400);
+
+        // Legal pages are saved one language at a time as typed blocks; unknown types become paragraphs.
+        var blocks = List.of(
+                Map.of("type", "h2", "spans", List.of(Map.of("text", "Your data"))),
+                Map.of("type", "script", "spans", List.of(
+                        Map.of("text", "We keep "), Map.of("text", "very little", "b", true, "u", true, "x", true))),
+                Map.of("type", "p", "spans", List.of(Map.of("text", "   "))));
+        assertStatus(put("/api/admin/settings/legal/privacy/hy", Map.of("blocks", blocks), owner), 200);
+        var hy = object(object(get("/api/legal/privacy", null).json().get("document")).get("hy"));
+        assertThat(list(hy, "blocks")).containsExactly(
+                Map.of("type", "h2", "spans", List.of(Map.of("text", "Your data"))),
+                Map.of("type", "p", "spans", List.of(
+                        Map.of("text", "We keep "), Map.of("text", "very little", "b", true, "u", true))));
+        assertThat(object(get("/api/legal/terms", null).json().get("document"))).isEmpty();
+        assertStatus(get("/api/legal/cookies", null), 404);
+        assertStatus(put("/api/admin/settings/legal/privacy/hy", Map.of("blocks", List.of()), owner), 200);
+        assertThat(object(get("/api/legal/privacy", null).json().get("document"))).doesNotContainKey("hy");
+
+        // The links page hides hidden links and rejects unsafe addresses.
+        assertStatus(put("/api/admin/settings/links", Map.of(
+                "title", Map.of("en", "ooOo Games"),
+                "items", List.of(
+                        Map.of("label", Map.of("en", "Portfolio"), "url", "/en/portfolio", "visible", true),
+                        Map.of("label", Map.of("en", "Secret"), "url", "https://example.com", "visible", false))), owner), 200);
+        var links = get("/api/links", null).map("links");
+        assertThat(list(links, "items")).extracting(i -> i.get("url")).containsExactly("/en/portfolio");
+        assertThat(list(get("/api/admin/settings/links", owner).map("links"), "items")).hasSize(2);
+        assertStatus(put("/api/admin/settings/links", Map.of("items", List.of(
+                Map.of("label", Map.of("en", "Bad"), "url", "javascript:alert(1)"))), owner), 400);
+        assertStatus(put("/api/admin/settings/links", Map.of("items", List.of(
+                Map.of("label", Map.of("en", "Bad"), "url", "//evil.example"))), owner), 400);
     }
 
     private static String id(Response response, String key) {

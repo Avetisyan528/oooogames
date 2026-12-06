@@ -51,18 +51,25 @@ public class AuthController {
     @PostMapping("/login")
     ResponseEntity<Map<String, Object>> login(@RequestBody Map<String, Object> data, HttpServletRequest request) {
         String login = Input.text(data, "login", 254).toLowerCase(Locale.ROOT);
+        // Per address: every attempt counts. Per account name: only failures count, with a higher cap,
+        // so a stranger guessing at "admin" from a few addresses cannot keep the real owner out.
+        String nameKey = "login-name:" + login;
         if (limiter.limited("login:" + request.getRemoteAddr(), 8, Duration.ofMinutes(15))
-                || limiter.limited("login-name:" + login, 10, Duration.ofMinutes(15)))
+                || limiter.reached(nameKey, 50))
             throw new ApiException(429, "Too many sign-in attempts. Try again in 15 minutes.");
         if (!(data.get("password") instanceof String password) || password.length() > Passwords.MAX_LENGTH)
             throw new ApiException(401, BAD_LOGIN);
         var account = accounts.byLogin(login).filter(a -> a.passwordHash() != null);
         if (account.isEmpty()) {
             Passwords.burn(password);
+            limiter.record(nameKey, Duration.ofMinutes(15));
             throw new ApiException(401, BAD_LOGIN);
         }
         var a = account.get();
-        if (!Passwords.verify(password, a.passwordHash())) throw new ApiException(401, BAD_LOGIN);
+        if (!Passwords.verify(password, a.passwordHash())) {
+            limiter.record(nameKey, Duration.ofMinutes(15));
+            throw new ApiException(401, BAD_LOGIN);
+        }
         if (!a.active())
             throw new ApiException(403, "This account has been deactivated. Contact the studio administrator.");
         if (Passwords.needsRehash(a.passwordHash())) accounts.upgradeHash(a.id(), Passwords.hash(password));

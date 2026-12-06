@@ -37,10 +37,22 @@ public class PublicController {
         this.limiter = limiter;
     }
 
-    /** Admin-managed site settings: the homepage hero. */
+    /** Admin-managed site settings: the homepage hero and the footer's visible social links. */
     @GetMapping("/site")
     Map<String, Object> site() {
-        return Map.of("hero", settings.hero());
+        return Map.of("hero", settings.hero(), "socials", settings.visibleSocials());
+    }
+
+    /** The privacy policy or terms of use in every language that has text: {@code {document: {en: ...}}}. */
+    @GetMapping("/legal/{type:[a-z]+}")
+    Map<String, Object> legal(@PathVariable String type) {
+        return Map.of("document", settings.legal(type));
+    }
+
+    /** The /links page, visible links only. */
+    @GetMapping("/links")
+    Map<String, Object> links() {
+        return Map.of("links", settings.publicLinks(), "socials", settings.visibleSocials());
     }
 
     @GetMapping("/posts")

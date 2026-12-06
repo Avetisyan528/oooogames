@@ -60,7 +60,10 @@ const fallbackPosts = localPosts
   .map((p) => ({ ...p, title: { en: p.title }, excerpt: { en: p.excerpt }, body: { en: p.body }, authors: [] }));
 
 const FALLBACKS = {
-  "/site": () => ({ hero: null }),
+  "/site": () => ({ hero: null, socials: [] }),
+  "/links": () => ({ links: { title: {}, bio: {}, showSocials: true, items: [] }, socials: [] }),
+  "/legal/privacy": () => ({ document: {} }),
+  "/legal/terms": () => ({ document: {} }),
   "/portfolio": () => ({ projects: fallbackCards, categories: [] }),
   "/services": () => ({ services: fallbackServices }),
   "/team": () => ({ members: [] }),

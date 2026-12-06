@@ -162,6 +162,21 @@ class StudioApiTest extends PostgresTestBase {
     }
 
     @Test
+    void onlyFailedSignInsCountAgainstAnAccountName() {
+        // Each attempt comes from its own address (nginx sets X-Forwarded-For), so only the
+        // per-account-name limit applies. Successful sign-ins never use it up.
+        for (int i = 0; i < 12; i++) assertStatus(signInFrom("admin", PASSWORD, "10.0.0." + i), 200);
+        // 50 failures, from anywhere, pause that name for 15 minutes, even with the right password.
+        for (int i = 0; i < 50; i++) assertStatus(signInFrom("admin", "wrong password", "10.0.1." + i), 401);
+        assertStatus(signInFrom("admin", PASSWORD, "10.0.2.1"), 429);
+    }
+
+    private Response signInFrom(String login, String password, String address) {
+        return send("POST", "/api/login", Json.write(Map.of("login", login, "password", password)), null, ORIGIN,
+                Map.of("X-Forwarded-For", address));
+    }
+
+    @Test
     void streamsRawVideoAndImageUploadsDetectedByContent() throws Exception {
         String cookie = signIn("admin", PASSWORD);
         byte[] mp4 = new byte[64];

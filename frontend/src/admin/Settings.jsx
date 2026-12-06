@@ -4,7 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { api, safeImage, videoFile } from "../lib/api";
-import { can, cleanText, en, ErrorText, LocalizedField, Loading, MediaInput, Notice, PageTitle, MissingBadges } from "./shared";
+import { can, cleanText, ErrorText, LocalizedField, Loading, MediaInput, Notice, PageTitle, MissingBadges } from "./shared";
 
 const OPEN = ["new", "in_progress", "waiting"];
 
@@ -70,9 +70,10 @@ export function Dashboard({ user }) {
   );
 }
 
-const TARGETS = { contact: "Contact", portfolio: "Portfolio", services: "Services", about: "About" };
-
-/** Homepage hero video, poster, headline and buttons (main administrator). */
+/**
+ * Homepage hero (main administrator): the video and its poster are all visitors see. The headline is
+ * not drawn over the video; it stays in the page for screen readers and search engines.
+ */
 export function HeroSettings() {
   const [hero, setHero] = useState(null);
   const [error, setError] = useState("");
@@ -109,9 +110,6 @@ export function HeroSettings() {
       const body = {
         ...hero,
         headline: cleanText(hero.headline),
-        subline: cleanText(hero.subline),
-        primaryLabel: cleanText(hero.primaryLabel),
-        secondaryLabel: cleanText(hero.secondaryLabel),
       };
       const d = await api("/admin/settings/hero", { method: "PUT", body: JSON.stringify(body) });
       setHero((h) => ({ ...h, ...d.hero }));
@@ -128,7 +126,7 @@ export function HeroSettings() {
   return (
     <section>
       <PageTitle label="HOMEPAGE" title="Hero">
-        <MissingBadges values={[hero.headline, hero.subline, hero.primaryLabel, hero.secondaryLabel]} />
+        <MissingBadges values={[hero.headline]} />
       </PageTitle>
       <form className="editor-form" onSubmit={save}>
         <div className="form-row">
@@ -146,34 +144,18 @@ export function HeroSettings() {
             hint="Shown while the video loads, on slow connections and to visitors who prefer reduced motion."
           />
         </div>
-        <LocalizedField label="Headline" required maxLength={160} value={hero.headline} onChange={set("headline")} />
-        <LocalizedField label="Subline" multiline rows={2} maxLength={300} value={hero.subline} onChange={set("subline")} />
-        <div className="form-row">
-          <LocalizedField label="Main button (opens the portfolio)" maxLength={40} value={hero.primaryLabel} onChange={set("primaryLabel")} />
-          <LocalizedField label="Second button" maxLength={40} value={hero.secondaryLabel} onChange={set("secondaryLabel")} />
-        </div>
-        <label>
-          Second button opens
-          <select className="admin-select" value={hero.secondaryTarget} onChange={(e) => set("secondaryTarget")(e.target.value)}>
-            {Object.entries(TARGETS).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </label>
+        <LocalizedField
+          label="Page heading (not shown)"
+          required
+          maxLength={160}
+          value={hero.headline}
+          onChange={set("headline")}
+          hint="Read by screen readers and search engines. Nothing is drawn over the video."
+        />
 
-        <div className="hero-mini" aria-label="Hero preview (English)">
+        <div className="hero-mini" aria-label="Hero preview">
           {poster && <img src={poster} alt="" />}
           {video && <video src={video} poster={poster || undefined} muted loop autoPlay playsInline aria-hidden="true" />}
-          <div className="hero-mini-text">
-            <strong>{en(hero.headline) || "Headline"}</strong>
-            {en(hero.subline) && <span>{en(hero.subline)}</span>}
-            <div className="row-actions">
-              <span className="hero-mini-button">{en(hero.primaryLabel) || "Explore our work"}</span>
-              <span className="hero-mini-button is-outline">{en(hero.secondaryLabel) || TARGETS[hero.secondaryTarget]}</span>
-            </div>
-          </div>
         </div>
 
         <div className="row-actions">

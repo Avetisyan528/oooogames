@@ -13,6 +13,7 @@ import { Team, Accounts } from "./People";
 import { Inquiries, Comments } from "./Inbox";
 import { Invite } from "./Invite";
 import { Preview } from "./Preview";
+import { LegalSettings, LinksSettings, SocialSettings } from "./SiteSettings";
 import "./admin.css";
 
 /** Sections, shown only to accounts that can use them. */
@@ -29,6 +30,9 @@ export function sections(user) {
     { to: "team", label: "Team", show: owner },
     { to: "accounts", label: "Accounts", show: owner },
     { to: "hero", label: "Homepage hero", show: owner },
+    { to: "socials", label: "Social links", show: owner },
+    { to: "links", label: "Links page", show: owner },
+    { to: "legal", label: "Legal pages", show: owner },
     { to: "account", label: "Account", show: true },
   ].filter((s) => s.show);
 }
@@ -145,6 +149,9 @@ function Shell({ user, onSignedOut }) {
             <Route path="team" element={<Team user={user} />} />
             <Route path="accounts" element={<Accounts user={user} />} />
             <Route path="hero" element={<HeroSettings user={user} />} />
+            {owner && <Route path="socials" element={<SocialSettings />} />}
+            {owner && <Route path="links" element={<LinksSettings />} />}
+            {owner && <Route path="legal" element={<LegalSettings />} />}
             <Route path="account" element={<AccountSettings user={user} onSignedOut={onSignedOut} />} />
             <Route path="*" element={<Navigate to="/admin" replace />} />
           </Routes>

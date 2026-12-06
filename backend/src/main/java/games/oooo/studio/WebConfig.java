@@ -27,6 +27,12 @@ public class WebConfig implements WebMvcConfigurer {
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot create uploads directory " + uploadsDir, e);
         }
+        // Raw uploads stream into ".upload-*.part" files; any left now were cut off by a restart.
+        try (var parts = Files.newDirectoryStream(uploadsDir, ".upload-*.part")) {
+            for (Path part : parts) Files.deleteIfExists(part);
+        } catch (IOException ignored) {
+            // Best effort: a leftover part file is only wasted space.
+        }
     }
 
     /**

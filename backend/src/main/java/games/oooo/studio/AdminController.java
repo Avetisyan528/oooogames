@@ -9,6 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
@@ -47,12 +49,18 @@ public class AdminController {
     private final StudioStore store;
     private final SettingsStore settings;
     private final JdbcClient db;
+    private final PortfolioStore portfolio;
+    private final RateLimiter limiter;
     private final Path uploadsDir;
 
-    public AdminController(StudioStore store, SettingsStore settings, JdbcClient db, StudioProperties props) {
+    public AdminController(
+            StudioStore store, SettingsStore settings, JdbcClient db, PortfolioStore portfolio, RateLimiter limiter,
+            StudioProperties props) {
         this.store = store;
         this.settings = settings;
         this.db = db;
+        this.portfolio = portfolio;
+        this.limiter = limiter;
         this.uploadsDir = Path.of(props.uploadsDir()).toAbsolutePath().normalize();
     }
 
@@ -60,7 +68,10 @@ public class AdminController {
 
     @GetMapping("/posts")
     Map<String, Object> posts(@RequestAttribute(CurrentUser.ATTRIBUTE) CurrentUser user) {
-        List<Map<String, Object>> rows = store.allPosts().stream().map(p -> {
+        // Drafts only for accounts that may edit or publish them, as for a single post below.
+        List<Map<String, Object>> rows = store.allPosts().stream()
+                .filter(p -> p.published() || canEdit(user, p) || user.can(CurrentUser.BLOG_PUBLISH))
+                .map(p -> {
                     Map<String, Object> row = new LinkedHashMap<>();
                     row.put("post", p);
                     row.put("canEdit", canEdit(user, p));
@@ -229,11 +240,71 @@ public class AdminController {
         return Map.of("hero", settings.saveHero(data));
     }
 
+    @GetMapping("/settings/socials")
+    Map<String, Object> socials(@RequestAttribute(CurrentUser.ATTRIBUTE) CurrentUser user) {
+        user.requireOwner();
+        return Map.of("socials", settings.socials());
+    }
+
+    @PutMapping("/settings/socials")
+    Map<String, Object> saveSocials(
+            @RequestBody Map<String, Object> data, @RequestAttribute(CurrentUser.ATTRIBUTE) CurrentUser user) {
+        user.requireOwner();
+        return Map.of("socials", settings.saveSocials(data));
+    }
+
+    @GetMapping("/settings/legal/{type:[a-z]+}")
+    Map<String, Object> legal(@PathVariable String type, @RequestAttribute(CurrentUser.ATTRIBUTE) CurrentUser user) {
+        user.requireOwner();
+        return Map.of("document", settings.legal(type));
+    }
+
+    /** One language at a time, so a long page in three languages stays under the request size limit. */
+    @PutMapping("/settings/legal/{type:[a-z]+}/{locale:[a-z]{2}}")
+    Map<String, Object> saveLegal(
+            @PathVariable String type,
+            @PathVariable String locale,
+            @RequestBody Map<String, Object> data,
+            @RequestAttribute(CurrentUser.ATTRIBUTE) CurrentUser user) {
+        user.requireOwner();
+        return Map.of("document", settings.saveLegal(type, locale, data));
+    }
+
+    @GetMapping("/settings/links")
+    Map<String, Object> links(@RequestAttribute(CurrentUser.ATTRIBUTE) CurrentUser user) {
+        user.requireOwner();
+        return Map.of("links", settings.links());
+    }
+
+    @PutMapping("/settings/links")
+    Map<String, Object> saveLinks(
+            @RequestBody Map<String, Object> data, @RequestAttribute(CurrentUser.ATTRIBUTE) CurrentUser user) {
+        user.requireOwner();
+        return Map.of("links", settings.saveLinks(data));
+    }
+
     // Uploads
+
+    /**
+     * Uploading needs a right to some content that shows images (the owner's settings and team, blog
+     * posts, projects), and is capped per account so one account cannot fill the disk.
+     */
+    private void requireUploader(CurrentUser user) {
+        boolean content = user.owner()
+                || user.can(CurrentUser.BLOG_WRITE) || user.can(CurrentUser.BLOG_EDIT_ALL)
+                || user.can(CurrentUser.PROJECTS_CREATE) || user.can(CurrentUser.PROJECTS_EDIT_ALL)
+                || !portfolio.editableBy(user.id()).isEmpty();
+        if (!content) throw CurrentUser.forbidden();
+        if (limiter.limited("upload:" + user.id(), 60, Duration.ofHours(1)))
+            throw new ApiException(429, "Too many uploads. Try again in an hour.");
+    }
 
     /** Accepts {@code {"data": "<base64>"}}; only real JPEG, PNG and WebP files are stored. */
     @PostMapping("/uploads")
-    ResponseEntity<Map<String, String>> upload(@RequestBody Map<String, Object> data) throws IOException {
+    ResponseEntity<Map<String, String>> upload(
+            @RequestBody Map<String, Object> data, @RequestAttribute(CurrentUser.ATTRIBUTE) CurrentUser user)
+            throws IOException {
+        requireUploader(user);
         if (!(data.get("data") instanceof String encoded) || !isBase64(encoded))
             throw new ApiException(400, "Invalid image.");
         byte[] file;
@@ -256,7 +327,9 @@ public class AdminController {
      * buffering it in memory. The type comes from the file's magic bytes, never from the client.
      */
     @PostMapping("/uploads/file")
-    ResponseEntity<Map<String, String>> uploadFile(HttpServletRequest request) throws IOException {
+    ResponseEntity<Map<String, String>> uploadFile(
+            HttpServletRequest request, @RequestAttribute(CurrentUser.ATTRIBUTE) CurrentUser user) throws IOException {
+        requireUploader(user);
         if (request.getContentLengthLong() > MAX_FILE_VIDEO_BYTES)
             throw new ApiException(413, "Choose a video smaller than 150 MB or an image smaller than 10 MB.");
         Path temp = Files.createTempFile(uploadsDir, ".upload-", ".part");
@@ -284,6 +357,10 @@ public class AdminController {
             boolean video = extension.equals("mp4") || extension.equals("webm");
             if (!video && total > MAX_FILE_IMAGE_BYTES) throw new ApiException(413, "Choose an image smaller than 10 MB.");
             String filename = UUID.randomUUID() + "." + extension;
+            // createTempFile makes the file owner-only (0600); nginx, which serves /uploads from the
+            // shared volume as another user, needs to read it.
+            if (temp.getFileSystem().supportedFileAttributeViews().contains("posix"))
+                Files.setPosixFilePermissions(temp, PosixFilePermissions.fromString("rw-r--r--"));
             Files.move(temp, uploadsDir.resolve(filename), StandardCopyOption.ATOMIC_MOVE);
             return ResponseEntity.status(201).body(Map.of("url", "/uploads/" + filename, "kind", video ? "video" : "image"));
         } finally {

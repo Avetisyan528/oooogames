@@ -33,7 +33,7 @@ export function Brand() {
   const { t } = useI18n();
   return (
     <LocalLink to="/" className="brand" aria-label={t("brand.home")}>
-      <img className="brand-logo" src={asset("/brand/oooo-eye.png")} alt="" />
+      <img className="brand-logo" src={asset("/brand/oooo-eye-192.png")} alt="" />
       <span className="brand-wordmark">
         ooOo<span>GAMES</span>
       </span>

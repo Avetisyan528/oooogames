@@ -44,12 +44,21 @@ services:
       # Imported once into an empty database.
       - ../frontend/src/data/posts.json:/app/seed/posts.json:ro
     mem_limit: ${BACKEND_MEMORY:-512m}
+    # Ready once the API port answers (the image has bash but no curl).
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 10s
+      timeout: 3s
+      start_period: 120s
+      retries: 6
 
   web:
     build: ../frontend
     restart: unless-stopped
+    # Start serving once the API is up, so the first visitors after a deploy don't get 502s.
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       - "${HTTP_PORT:-8080}:80"
     volumes:

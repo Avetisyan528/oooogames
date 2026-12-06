@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -77,6 +77,71 @@ export function LatestPosts({ posts, limit = 3 }) {
       <MessageSquare />
       <h3>{t("blog.empty")}</h3>
       <p>{t("blog.emptyBody")}</p>
+    </div>
+  );
+}
+
+/**
+ * The newest posts in a horizontal track (homepage): cards snap into place, the arrows scroll by
+ * one card, and swipe, trackpad and keyboard scrolling work natively. The arrows are disabled at
+ * either end; with nothing to scroll they are hidden.
+ */
+export function PostCarousel({ posts, limit = 10 }) {
+  const { t } = useI18n();
+  const track = useRef(null);
+  const [edges, setEdges] = useState({ start: true, end: true });
+  const shown = posts.slice(0, limit);
+
+  const update = useCallback(() => {
+    const el = track.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    // scrollLeft is negative in right-to-left layouts; compare magnitudes.
+    const x = Math.abs(el.scrollLeft);
+    setEdges({ start: x <= 2, end: x >= max - 2 });
+  }, []);
+
+  useEffect(() => {
+    const el = track.current;
+    if (!el) return undefined;
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      el.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [update, shown.length]);
+
+  if (!shown.length) return <LatestPosts posts={[]} />;
+
+  const scroll = (direction) => {
+    const el = track.current;
+    const card = el?.querySelector(".post-card");
+    if (!el || !card) return;
+    const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
+    el.scrollBy({ left: direction * (card.getBoundingClientRect().width + gap), behavior: "smooth" });
+  };
+
+  return (
+    <div className="post-carousel" role="region" aria-roledescription="carousel" aria-label={t("carousel.region")}>
+      <ul className="post-carousel-track" ref={track} tabIndex={0}>
+        {shown.map((p) => (
+          <li key={p.id}>
+            <PostCard post={p} />
+          </li>
+        ))}
+      </ul>
+      {!(edges.start && edges.end) && (
+        <div className="post-carousel-controls">
+          <button type="button" onClick={() => scroll(-1)} disabled={edges.start} aria-label={t("carousel.prev")}>
+            <ArrowLeft size={18} />
+          </button>
+          <button type="button" onClick={() => scroll(1)} disabled={edges.end} aria-label={t("carousel.next")}>
+            <ArrowRight size={18} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

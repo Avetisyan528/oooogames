@@ -71,6 +71,11 @@ export function Team({ user }) {
       )}
       {!data ? (
         <Loading error={loadError} />
+      ) : !data.members.length ? (
+        <p className="empty-state">
+          No team profiles yet. Add one with “New profile”; then credit it on projects and posts, and give it a sign-in under Accounts if
+          that person should edit the site.
+        </p>
       ) : (
         <ol className="admin-rows">
           {data.members.map((m, i) => {

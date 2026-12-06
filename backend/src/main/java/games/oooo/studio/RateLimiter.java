@@ -22,6 +22,17 @@ public class RateLimiter {
         return current.count > max;
     }
 
+    /** True when {@code key} already has {@code max} hits in its window; records nothing. */
+    public synchronized boolean reached(String key, int max) {
+        Window current = windows.get(key);
+        return current != null && current.until >= System.currentTimeMillis() && current.count >= max;
+    }
+
+    /** Records a hit without checking a limit (pair with {@link #reached}). */
+    public synchronized void record(String key, Duration window) {
+        limited(key, Integer.MAX_VALUE, window);
+    }
+
     public synchronized void reset() {
         windows.clear();
     }
