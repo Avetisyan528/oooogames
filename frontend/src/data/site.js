@@ -11,7 +11,8 @@ export const site = {
   about:
     "Our games blend dynamic mechanics, engaging storytelling, and bold creativity. From fast-paced action to unexpected adventures, we create worlds you can get lost in — and experiences that stay with you.",
 };
-export const asset = (path) => `${process.env.PUBLIC_URL || ""}${path}`;
+/** A file from public/ (served from the site root). */
+export const asset = (path) => path;
 export const games = [
   {
     slug: "timesplit",

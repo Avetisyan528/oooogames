@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { I18nProvider, LOCALES, LANGUAGE_NAMES } from "../i18n";
-import { ProjectView } from "../pages/Portfolio";
-import { ArticleView } from "../pages/Blog";
+import { ProjectView } from "../views/Portfolio";
+import { ArticleView } from "../views/Blog";
 import { Loading, useLoad } from "./shared";
 
 /**

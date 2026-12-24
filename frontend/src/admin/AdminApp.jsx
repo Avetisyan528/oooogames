@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { ArrowUpRight, LockKeyhole, LogOut } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -14,7 +14,6 @@ import { Inquiries, Comments } from "./Inbox";
 import { Invite } from "./Invite";
 import { Preview } from "./Preview";
 import { LegalSettings, LinksSettings, SocialSettings } from "./SiteSettings";
-import "./admin.css";
 
 /** Sections, shown only to accounts that can use them. */
 export function sections(user) {
@@ -54,8 +53,6 @@ export default function AdminApp() {
     [],
   );
   useEffect(() => {
-    document.title = "Studio admin — ooOo Games";
-    document.documentElement.lang = "en";
     refresh();
   }, [refresh]);
 
@@ -222,9 +219,9 @@ function Login({ session, error: initialError, onSignedIn }) {
           </form>
         )}
         <ErrorText>{error}</ErrorText>
-        <Link to="/" className="text-link">
+        <a href="/" className="text-link">
           Back to the website <ArrowUpRight size={16} />
-        </Link>
+        </a>
       </div>
     </section>
   );

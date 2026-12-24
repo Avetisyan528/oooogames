@@ -1,93 +1,20 @@
-import { useEffect, useState } from "react";
+"use client";
+import { createContext, createElement, useContext, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
-import { games, services as localServices } from "../data/site";
-import localPosts from "../data/posts.json";
+import { fallbackFor } from "./fallback";
 
 /**
- * Offline fallback: when the API can't be reached the public pages show the content that ships
- * with the app (the original portfolio, services and sample posts), in English.
+ * Public API responses the server already loaded for this page, keyed by API path:
+ * {"/portfolio": {data, offline}}. Server pages pass them in through <PublicData>, so the first
+ * render (on the server, and again while hydrating) already has the content and makes no request.
  */
-const fallbackCards = games.map((g, i) => ({
-  id: "local-" + g.slug,
-  slug: g.slug,
-  title: { en: g.title },
-  summary: { en: g.description },
-  coverImage: g.image,
-  temporaryArtwork: !!g.temporary,
-  platforms: g.platform,
-  devStatus: g.slug === "timesplit" ? "in_development" : "completed",
-  featured: g.slug === "timesplit",
-  sortOrder: i,
-  categories: [],
-}));
+const PublicDataContext = createContext({});
 
-const fallbackProject = (slug) => {
-  const g = games.find((x) => x.slug === slug);
-  if (!g) return null;
-  return {
-    ...fallbackCards.find((c) => c.slug === slug),
-    description: { en: g.body },
-    highlights: { en: (g.features || []).join("\n") },
-    origin: g.origin ? { en: g.origin } : {},
-    originUrl: g.originLink || "",
-    storeUrl: g.link || "",
-    demoUrl: "",
-    trailerUrl: g.trailer || "",
-    categories: [],
-    media: (g.screenshots || []).map((url, i) => ({ id: `local-${i}`, kind: "image", url, caption: {} })),
-    authors: [],
-    coauthors: [],
-    services: [],
-  };
-};
-
-const fallbackServices = localServices.map((s, i) => ({
-  id: "local-" + s.slug,
-  slug: s.slug,
-  title: { en: s.title },
-  summary: { en: s.short },
-  description: { en: s.description },
-  deliverables: { en: s.deliverables.join("\n") },
-  requestLabel: {},
-  tags: s.tags.join(", "),
-  sortOrder: i,
-  members: [],
-  projects: [],
-}));
-
-const fallbackPosts = localPosts
-  .filter((p) => p.published)
-  .map((p) => ({ ...p, title: { en: p.title }, excerpt: { en: p.excerpt }, body: { en: p.body }, authors: [] }));
-
-const FALLBACKS = {
-  "/site": () => ({ hero: null, socials: [] }),
-  "/links": () => ({ links: { title: {}, bio: {}, showSocials: true, items: [] }, socials: [] }),
-  "/legal/privacy": () => ({ document: {} }),
-  "/legal/terms": () => ({ document: {} }),
-  "/portfolio": () => ({ projects: fallbackCards, categories: [] }),
-  "/services": () => ({ services: fallbackServices }),
-  "/team": () => ({ members: [] }),
-  "/posts": () => ({ posts: fallbackPosts }),
-};
-
-function fallbackFor(path) {
-  if (FALLBACKS[path]) return FALLBACKS[path]();
-  let m = path.match(/^\/portfolio\/([a-z0-9-]+)$/);
-  if (m) {
-    const project = fallbackProject(m[1]);
-    return project && { project };
-  }
-  m = path.match(/^\/services\/([a-z0-9-]+)$/);
-  if (m) {
-    const service = fallbackServices.find((s) => s.slug === m[1]);
-    return service && { service };
-  }
-  m = path.match(/^\/posts\/([a-z0-9-]+)$/);
-  if (m) {
-    const post = fallbackPosts.find((p) => p.slug === m[1]);
-    return post && { post };
-  }
-  return null;
+/** Provides server-loaded responses; nested providers add to (and override) their parent's. */
+export function PublicData({ value, children }) {
+  const parent = useContext(PublicDataContext);
+  const merged = useMemo(() => ({ ...parent, ...value }), [parent, value]);
+  return createElement(PublicDataContext.Provider, { value: merged }, children);
 }
 
 const cache = new Map();
@@ -96,18 +23,17 @@ const cache = new Map();
 export const clearContentCache = () => cache.clear();
 
 /**
- * Loads a public API path. Returns {data, error, status, offline}. Network or server failures use
- * the bundled fallback content when there is one; 404s are reported as status 404.
+ * Loads a public API path. Returns {data, error, status, offline}. Server-loaded data is used as is.
+ * Otherwise the browser asks the API; network or server failures use the bundled fallback content
+ * when there is one, and 404s are reported as status 404.
  */
 export function usePublic(path) {
+  const seeded = useContext(PublicDataContext)[path];
   const [state, setState] = useState(() =>
     cache.has(path) ? { data: cache.get(path) } : { data: null },
   );
   useEffect(() => {
-    if (!path) {
-      setState({ data: null });
-      return undefined;
-    }
+    if (!path || seeded) return undefined;
     let live = true;
     if (cache.has(path)) setState({ data: cache.get(path) });
     else setState({ data: null });
@@ -133,8 +59,9 @@ export function usePublic(path) {
     return () => {
       live = false;
     };
-  }, [path]);
-  return state;
+  }, [path, seeded]);
+  if (!path) return { data: null };
+  return seeded || state;
 }
 
 /** Splits a newline-separated localized list ("highlights", "deliverables") into items. */

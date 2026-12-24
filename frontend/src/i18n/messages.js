@@ -34,6 +34,8 @@ const en = {
 
   "title.site": "ooOo Games",
   "title.home": "Making games 4 all",
+  "meta.description":
+    "ooOo Games is an independent game studio in Gyumri, Armenia. Explore our games and the people behind the play.",
   "title.notFound": "Page not found",
   "title.privacy": "Privacy policy",
   "title.terms": "Terms of use",
@@ -299,6 +301,8 @@ const hy = {
 
   "title.site": "ooOo Games",
   "title.home": "Խաղեր բոլորի համար",
+  "meta.description":
+    "ooOo Games-ը անկախ խաղերի ստուդիա է Գյումրիում, Հայաստան։ Ծանոթացեք մեր խաղերին և դրանց ետևում կանգնած մարդկանց։",
   "title.notFound": "Էջը չի գտնվել",
   "title.privacy": "Գաղտնիության քաղաքականություն",
   "title.terms": "Օգտագործման պայմաններ",
@@ -571,6 +575,8 @@ const ru = {
 
   "title.site": "ooOo Games",
   "title.home": "Игры для всех",
+  "meta.description":
+    "ooOo Games — независимая игровая студия из Гюмри, Армения. Познакомьтесь с нашими играми и людьми, которые их создают.",
   "title.notFound": "Страница не найдена",
   "title.privacy": "Политика конфиденциальности",
   "title.terms": "Условия использования",

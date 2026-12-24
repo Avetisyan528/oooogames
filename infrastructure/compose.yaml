@@ -1,4 +1,4 @@
-# ooOo Games: React (nginx) + Spring Boot API + PostgreSQL.
+# ooOo Games: nginx + Next.js site + Spring Boot API + PostgreSQL.
 #   cd infrastructure && docker compose up -d --build      -> http://localhost:8080/  (admin: /admin)
 # First main administrator (prints a single-use link):
 #   docker compose run --rm backend --owner-invite=you@example.com
@@ -52,12 +52,33 @@ services:
       start_period: 120s
       retries: 6
 
-  web:
+  # The public site and the admin (Next.js, server-rendered pages).
+  frontend:
     build: ../frontend
     restart: unless-stopped
-    # Start serving once the API is up, so the first visitors after a deploy don't get 502s.
     depends_on:
       backend:
+        condition: service_healthy
+    environment:
+      # Server-side requests for page content go straight to the backend container.
+      API_INTERNAL_URL: http://backend:8080/api
+      # Canonical links, language alternates and redirects use this address (first entry).
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:8080}
+    mem_limit: ${FRONTEND_MEMORY:-256m}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/robots.txt').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 4
+
+  # Entry point: /api and /uploads go to the backend, everything else to the frontend.
+  web:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    # Start serving once the site is up, so the first visitors after a deploy don't get 502s.
+    depends_on:
+      frontend:
         condition: service_healthy
     ports:
       - "${HTTP_PORT:-8080}:80"

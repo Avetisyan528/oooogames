@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { Link } from "react-router-dom";
+"use client";
+import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
@@ -16,17 +16,7 @@ export const imageUrl = (url) => {
 /** A link inside the current language: <LocalLink to="/portfolio"> → /hy/portfolio. */
 export function LocalLink({ to, ...props }) {
   const { path } = useI18n();
-  return <Link to={path(to)} {...props} />;
-}
-
-/** Sets the document title for the current page, in the current language. */
-export function usePageTitle(title) {
-  const { t } = useI18n();
-  useEffect(() => {
-    document.title = title
-      ? `${title} — ${t("title.site")}`
-      : `${t("title.site")} — ${t("title.home")}`;
-  }, [title, t]);
+  return <Link href={path(to)} {...props} />;
 }
 
 export function Brand() {

@@ -1,12 +1,12 @@
 # ooOo Games website
 
-The ooOo Games studio site: a public site in English, Armenian and Russian (portfolio, services, about and team, blog, contact) and a studio admin where each team member signs in with their own account. React (Create React App, Tailwind, shadcn/ui) + Spring Boot 4 (Java 25) + PostgreSQL 18, deployed with Docker Compose.
+The ooOo Games studio site: a public site in English, Armenian and Russian (portfolio, services, about and team, blog, contact) and a studio admin where each team member signs in with their own account. Next.js 16 (server-rendered pages, Tailwind, shadcn/ui) + Spring Boot 4 (Java 25) + PostgreSQL 18, deployed with Docker Compose.
 
 ## Project layout
 
 | Folder | What it contains |
 |---|---|
-| `frontend/` | React app and its `Dockerfile` (build + nginx image). Public pages in `src/pages/`, admin in `src/admin/`, UI text in `src/i18n/messages.js` |
+| `frontend/` | Next.js app and its `Dockerfile` (standalone Node server). Routes in `src/app/`, page views in `src/views/`, admin in `src/admin/`, UI text in `src/i18n/messages.js` |
 | `backend/` | Spring Boot API, Flyway migrations in `src/main/resources/db/migration/`, its `Dockerfile` |
 | `infrastructure/` | Docker Compose stack, nginx site config, `.env` (secrets, git-ignored), setup script |
 
@@ -22,7 +22,7 @@ The ooOo Games studio site: a public site in English, Armenian and Russian (port
 | `/{lang}/contact`, `/{lang}/privacy`, `/{lang}/terms` | Contact form, legal placeholders |
 | `/admin` | Studio admin (not linked from the public navigation) |
 
-**Language choice.** A URL with a language always wins. A URL without one (`/`, `/portfolio/timesplit`) is redirected by the server (nginx → `GET /api/locale-redirect`) to: the language the visitor picked in the switcher before (cookie `oooo_locale`), else the best `Accept-Language` match by weight (regional variants count, e.g. `ru-UA` → `ru`), else English. The switcher keeps the visitor on the same page.
+**Language choice.** A URL with a language always wins. A URL without one (`/`, `/portfolio/timesplit`) is redirected by the Next server (`frontend/src/proxy.js`, same rules as the backend's `/api/locale-redirect`) to: the language the visitor picked in the switcher before (cookie `oooo_locale`), else the best `Accept-Language` match by weight (regional variants count, e.g. `ru-UA` → `ru`), else English. The switcher keeps the visitor on the same page.
 
 **Old links keep working.** `/oooogames/...` → 301 to the same path at the root. Old hash routes (`/oooogames/#/games/timesplit`, `#/team`, `#/blog/<slug>`) are mapped by the app after the redirect; `/games/<slug>` → `/{lang}/portfolio/<slug>` and `/team` → `/{lang}/about#team`. Renamed project or post slugs redirect to the current address (`slug_redirects`).
 
@@ -43,7 +43,7 @@ Requires Node.js 22.9+, Java 25 and Maven.
 ```sh
 cd infrastructure && docker compose -f compose.yaml -f compose.dev.yaml up -d db   # PostgreSQL on 127.0.0.1:5432
 cd backend && mvn spring-boot:run                                                  # API on :3001, reads ../infrastructure/.env
-cd frontend && npm install && npm start                                            # http://localhost:3000/ (proxies /api and /uploads to :3001)
+cd frontend && npm install && npm run dev                                          # http://localhost:3000/ (rewrites /api and /uploads to :3001)
 ```
 
 ## Accounts and the first administrator
@@ -114,11 +114,15 @@ All images are multi-arch (Ampere A1 or the 1 GB AMD micro shape); the backend i
 ## Checks
 
 ```sh
-cd frontend && npm run build && npm test -- --watchAll=false
+cd frontend && npm run build && npm test
 cd backend && mvn test        # needs Docker: PostgreSQL via Testcontainers
 ```
 
 Backend tests run against real PostgreSQL: the migrated portfolio (State Mixer private), owner migration and Argon2id upgrade, invitations and resets (single use, expiry, session invalidation), per-record permissions, credits and profiles, category filters, service routing of inquiries (with the gallery item), reassignment, deactivation keeping credits, the last-owner guard, drafts and scheduled posts, slug redirects, comments, uploads, body limits and locale negotiation. Frontend tests cover locale redirects, old links, the language switch on a project page, credits, the filter, the hero poster under reduced motion, the offline fallback and localized contact validation.
+
+## SEO
+
+The search plan (what's done, what's next, and who does each step) is in [`docs/SEO-PLAN.md`](docs/SEO-PLAN.md).
 
 ## Sources and assets
 

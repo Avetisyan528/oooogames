@@ -1,4 +1,4 @@
-export const API_BASE = process.env.REACT_APP_API_URL || "/api";
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 
 /** JSON request to the studio API. Errors carry the server's {"error"} message and the HTTP status. */
 export async function api(path, options = {}) {
