@@ -175,14 +175,15 @@ export function ProjectView({
   const title = loc(project.title);
   const [open, setOpen] = useState(-1);
   const images = (project.media || []).filter((m) => m.kind === "image");
-  const videos = (project.media || [])
-    .filter((m) => m.kind === "video")
-    .map((m) => videoFile(m.url))
-    .filter(Boolean);
   const highlights = pick(project.highlights);
-  const embed = videoEmbed(project.trailerUrl);
-  const trailerFile = videoFile(project.trailerUrl);
-  const files = [trailerFile, ...videos].filter(Boolean);
+  // The trailer, then the gallery's videos in their saved order: YouTube/Vimeo players or files.
+  const videoUrls = [
+    project.trailerUrl,
+    ...(project.media || []).filter((m) => m.kind === "video").map((m) => m.url),
+  ];
+  const videos = [...new Set(videoUrls)]
+    .map((url) => ({ url, embed: videoEmbed(url), file: videoFile(url) }))
+    .filter((v) => v.embed || v.file);
   const cover = imageUrl(project.coverImage) || imageUrl(images[0]?.url);
   const service = project.services?.[0];
   const requestLabel = service && loc(service.requestLabel);
@@ -295,30 +296,31 @@ export function ProjectView({
         </aside>
       </div>
 
-      {(embed || files.length > 0) && (
+      {videos.length > 0 && (
         <section className="shell section project-video">
           <h2 className="section-label">{t("project.trailer")}</h2>
-          {embed && (
-            <div className="video-frame">
-              <iframe
-                src={embed}
-                title={t("project.video", { title })}
-                allow="encrypted-media; picture-in-picture; fullscreen"
-                loading="lazy"
+          {videos.map((v) =>
+            v.embed ? (
+              <div key={v.url} className="video-frame">
+                <iframe
+                  src={v.embed}
+                  title={t("project.video", { title })}
+                  allow="encrypted-media; picture-in-picture; fullscreen"
+                  loading="lazy"
+                />
+              </div>
+            ) : (
+              <video
+                key={v.url}
+                className="video-frame"
+                src={v.file}
+                controls
+                preload="metadata"
+                playsInline
+                aria-label={t("project.video", { title })}
               />
-            </div>
+            ),
           )}
-          {files.map((src) => (
-            <video
-              key={src}
-              className="video-frame"
-              src={src}
-              controls
-              preload="metadata"
-              playsInline
-              aria-label={t("project.video", { title })}
-            />
-          ))}
         </section>
       )}
 

@@ -66,8 +66,8 @@ export function safeImage(url) {
 export function videoEmbed(url) {
   try {
     const u = new URL(url);
-    if (["www.youtube.com", "youtube.com"].includes(u.hostname)) {
-      const id = u.searchParams.get("v");
+    if (["www.youtube.com", "youtube.com", "m.youtube.com"].includes(u.hostname)) {
+      const id = u.searchParams.get("v") || u.pathname.match(/^\/shorts\/([^/]+)\/?$/)?.[1];
       if (/^[\w-]{11}$/.test(id || ""))
         return "https://www.youtube-nocookie.com/embed/" + id;
     }

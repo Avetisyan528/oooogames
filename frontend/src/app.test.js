@@ -238,6 +238,32 @@ test("an Armenian project page shows credits, and switching to Russian stays on 
   expect(document.cookie).toContain("oooo_locale=ru");
 });
 
+test("a project page plays its gallery videos from YouTube links and uploaded files, in order", async () => {
+  const video = (id, url) => ({ id, kind: "video", url, caption: {} });
+  const project = {
+    ...timesplit,
+    media: [
+      video("v1", "https://youtu.be/abcdefghij1?si=share"),
+      video("v2", "/uploads/clip.mp4"),
+      video("v3", "https://www.youtube.com/watch?v=abcdefghij2"),
+      video("v4", "https://www.youtube.com/shorts/abcdefghij3"),
+      video("v5", "https://www.youtube.com/@oooogames"),
+    ],
+  };
+  global.fetch = jest.fn((url) =>
+    url === "/api/portfolio/timesplit" ? respond({ project }) : API[url] ? respond(API[url]) : respond({ error: "Not found." }, 404),
+  );
+  renderAt("/en/portfolio/timesplit");
+  await screen.findByRole("heading", { level: 1, name: "TimeSplit" });
+  const players = [...document.querySelectorAll(".project-video iframe, .project-video video")];
+  expect(players.map((p) => p.getAttribute("src"))).toEqual([
+    "https://www.youtube-nocookie.com/embed/abcdefghij1",
+    "/uploads/clip.mp4",
+    "https://www.youtube-nocookie.com/embed/abcdefghij2",
+    "https://www.youtube-nocookie.com/embed/abcdefghij3",
+  ]);
+});
+
 test("the language menu opens from the globe, closes on Escape and marks the current language", async () => {
   renderAt("/en/portfolio");
   const globe = await screen.findByRole("button", { name: "Change language (current: English)" });
